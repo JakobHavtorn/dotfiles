@@ -190,14 +190,17 @@ See [AGENTS.md](AGENTS.md) for the repo layout, conventions, and agent guideline
 
 **TODO: remove when the upstream bug is fixed.**
 
-Claude Code's background auto-updater sometimes leaves a 500-byte placeholder
-stub in `bin/claude.exe`. Every launch then fails with
+Claude Code's background auto-updater sometimes replaces `bin/claude.exe`
+with a placeholder shell-script stub. Every launch then fails with
 `Error: claude native binary not installed` until the postinstall runs again
 (anthropics/claude-code#62684, #88091, #86941).
 
-The wrapper `~/.claude/bin/claude` detects the stub by its first two bytes (the stub is a `#!` script; the real binary starts with Mach-O or ELF magic), reruns the
-postinstall once, then runs the real binary. `config.fish` prepends
-`~/.claude/bin` to `PATH`, so the wrapper shadows the npm-global symlink.
+The wrapper `~/.claude/bin/claude` checks the first four bytes of
+`claude.exe`: the real binary starts with Mach-O or ELF magic; the stub is a
+shell script whose first line varies between releases, so the wrapper detects
+the binary, not the stub. When the magic is absent, it reruns the postinstall
+once, then runs the real binary. `config.fish` prepends `~/.claude/bin` to
+`PATH`, so the wrapper shadows the npm-global symlink.
 
 Remove the workaround when those issues close, or when release notes state
 the fix:
