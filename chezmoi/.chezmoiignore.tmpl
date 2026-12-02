@@ -7,7 +7,7 @@ Library/
 .claude/bin
 {{ end }}
 
-{{ if ne .identity "work" }}
+{{ if not (has "work" (dig "identity_set" (list .identity) .)) }}
 # corti models wiring is work-only (models.yml.tmpl renders corti providers)
 .omp/agent/models.yml
 {{ end }}

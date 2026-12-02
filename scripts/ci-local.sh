@@ -94,33 +94,78 @@ fi
 unset _f _missing
 
 # ---------------------------------------------------------------------------
-# 4. Render templates for both identities
+# 4. Render templates for every identity case
 # ---------------------------------------------------------------------------
 if command -v chezmoi >/dev/null 2>&1; then
-    log_info "rendering templates for both identities..."
+    log_info "rendering templates for every identity case..."
     _chezmoi_config="$(mktemp)"
     _chezmoi_cleanup() { rm -f "$_chezmoi_config"; }
     trap '_chezmoi_cleanup' EXIT
-    for _identity in work personal; do
-        # Write a temporary chezmoi config with the identity, matching CI's
-        # approach. .chezmoidata.yaml (identities map) is always loaded from
-        # the source dir, so only .identity needs to be set here.
-        printf 'sourceDir = "%s"\n[data]\nidentity = "%s"\n' "$REPO_ROOT" "$_identity" > "$_chezmoi_config"
+
+    _identity_config() {
+        # $1: identity case, $2: config output path.
+        # work: no identity_set — exercises the dig fallback for configs
+        # written before identity_set existed. personal/dual: current
+        # format; dual is IDENTITY="work,personal" with work primary.
+        case "$1" in
+            work)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" ;;
+            personal)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "personal"\nidentity_set = ["personal"]\n' "$REPO_ROOT" ;;
+            dual)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n' "$REPO_ROOT" ;;
+        esac > "$2"
+    }
+
+    # .chezmoidata.yaml (identities map) is always loaded from the source
+    # dir, so only the identity fields go in the config.
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
         _tmpl_fail=0
         while IFS= read -r _f; do
             if ! chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f" > /dev/null 2>&1; then
-                log_err "FAILED: $_f (identity=$_identity)"
+                log_err "FAILED: $_f (identity=$_case)"
                 chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f" 2>&1 || true
                 _tmpl_fail=1
             fi
         done < <(find . -name '*.tmpl' -not -path './.git/*' -not -name '.chezmoi.toml.tmpl' | sort)
         if [[ $_tmpl_fail -eq 0 ]]; then
-            log_ok "templates render (identity=$_identity)"
+            log_ok "templates render (identity=$_case)"
         else
             _fail=1
         fi
     done
-    unset _identity _tmpl_fail _f
+
+    # Identity scoping: an MCP server scoped to an identity renders only
+    # when that identity is in the machine's identity_set; dual renders
+    # both. Assert on the opencode render (synapse, handle, providers).
+    _scope_want() { # $1 pattern, $2 expected (1 present / 0 absent)
+        if [[ "$2" -eq 1 ]] && ! grep -qF "$1" <<<"$_render"; then
+            log_err "identity=$_case: expected $1 in opencode.jsonc"
+            _scope_fail=1
+        elif [[ "$2" -eq 0 ]] && grep -qF "$1" <<<"$_render"; then
+            log_err "identity=$_case: did not expect $1 in opencode.jsonc"
+            _scope_fail=1
+        fi
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < chezmoi/dot_config/opencode/opencode.jsonc.tmpl)"
+        _scope_fail=0
+        case "$_case" in
+            work)     _scope_want '"synapse"' 1; _scope_want '"handle"' 0; _scope_want '"providers"' 1 ;;
+            personal) _scope_want '"synapse"' 0; _scope_want '"handle"' 1; _scope_want '"providers"' 0 ;;
+            dual)     _scope_want '"synapse"' 1; _scope_want '"handle"' 1; _scope_want '"providers"' 1 ;;
+        esac
+        if [[ $_scope_fail -eq 0 ]]; then
+            log_ok "identity scoping (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    unset -f _identity_config _scope_want
+    unset _case _tmpl_fail _f _render _scope_fail
     _chezmoi_cleanup
     trap - EXIT
     unset _chezmoi_config _chezmoi_cleanup

@@ -1,7 +1,8 @@
-{{- $work := eq $.identity "work" -}}
+{{- $ids := dig "identity_set" (list .identity) . -}}
+{{- $work := has "work" $ids -}}
 {{- $mcpVisible := dict -}}
 {{- range $name, $srv := .coding_agents.mcp.servers }}
-{{- if or (eq (dig "identity" "" $srv) "") (eq (dig "identity" "" $srv) $.identity) }}
+{{- if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}
 {{- $mcpVisible = set $mcpVisible $name true }}
 {{- end }}
 {{- end -}}
