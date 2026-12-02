@@ -7,7 +7,7 @@ source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 # changes, so a guard-skip never permanently silences this layer:
 #   taxhelper: {{ output "sh" "-c" "PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH command -v taxhelper >/dev/null 2>&1 && echo present || echo absent" | trim }}
 #   identity: {{ $ids := dig "identity_set" (list .identity) . }}{{ join "," $ids }}
-# Install taxhelper agent skills into ~/.agents/skills (universal store).
+# Install taxhelper agent skills into the skills store (~/.agents/skills).
 # Taxhelper itself is installed via pipx (see manifests/pipx.txt).
 # Re-runs when this script changes.
 

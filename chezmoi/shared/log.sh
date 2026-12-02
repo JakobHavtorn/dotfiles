@@ -107,7 +107,7 @@ log_skip() {
 # Deferred — a layer could not run because something it needs is missing;
 # the fix hint says what unblocks it. Distinct from skip: a skip is
 # routine, a defer is unfinished work. Recorded by the every-apply layer
-# probes (run_after_98-layer-defers) so the defer window is always fresh.
+# probes (run_after_98-layer-defers) so the defer list is always fresh.
 log_defer() {
     echo -e "  ${_YELLOW}⊘${_RESET} $1"
     _session_write defer "$1"

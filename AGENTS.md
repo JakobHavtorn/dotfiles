@@ -85,7 +85,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `chezmoi/run_onchange_after_60-omf.sh.tmpl` | Installs OMF packages from manifest |
 | `chezmoi/run_onchange_after_70-pipx.sh.tmpl` | Installs pipx packages from manifest |
 | `chezmoi/run_onchange_after_80-launchd-load.sh.tmpl` | Darwin only — loads dump.sh launchd job |
-| `chezmoi/run_onchange_after_80-taxhelper.sh.tmpl` | Installs taxhelper agent skills into ~/.agents/skills (universal agent-skills store); personal identity only |
+| `chezmoi/run_onchange_after_80-taxhelper.sh.tmpl` | Installs taxhelper agent skills into the skills store (`~/.agents/skills`); personal identity only |
 | `chezmoi/run_onchange_after_81-archify.sh.tmpl` | Installs archify skill (diagrams as HTML) via `npx skills` CLI into ~/.agents/skills |
 | `chezmoi/run_onchange_after_85-herdr-plugins.sh.tmpl` | Installs herdr-annotate plugin (Full variant) across opencode, omp, claude, codex, hermes |
 | `chezmoi/run_onchange_after_88-hermes-config.sh.tmpl` | Installs/updates Corti Hermes profile distribution from hermes-profile repo; injects CORTI_BEARER, sets corti as sticky default profile |
@@ -97,7 +97,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `chezmoi/run_onchange_after_89-obsidian-config.sh.tmpl` | Darwin only — copies Obsidian vault config from manifests/obsidian/ into the live vault (excludes workspace state + plugin binaries) |
 | `chezmoi/run_onchange_after_90-macos-defaults.sh.tmpl` | Darwin only — sets the shared defaults keys; per-key non-fatal (re-runs when the keys file changes) |
 | `chezmoi/run_after_95-vscode-default-app.sh.tmpl` | Darwin only — every apply: sets VS Code as default for dev file types via duti (typed extensions) plus an LSHandlers fallback (UTI-less extensions, one atomic merge-write); non-fatal without duti (arrives with brew bundle) |
-| `chezmoi/run_after_98-layer-defers.sh.tmpl` | Every apply, probes each layer's machine-state preconditions; a missing one records log_defer with its fix hint; silent when clean; the probe home — new layers add probes here, the report never changes |
+| `chezmoi/run_after_98-layer-defers.sh.tmpl` | Every apply, probes each layer's machine-state preconditions; a missing one records log_defer with its fix hint; silent when clean; the probe registry — new layers register probes here, the report never changes |
 | `chezmoi/run_after_99-bootstrap-report.sh.tmpl` | End-of-run report: replays warn/error/defer lines from the session log and prints the log path; pure presentation — no machine probing; quiet when clean; complements scripts/check-bootstrap.sh (interrupted-apply detection) |
 | `chezmoi/Library/LaunchAgents/` | launchd plist for daily dump.sh + dump-pr.sh (no `dot_` prefix — Library is not hidden) |
 

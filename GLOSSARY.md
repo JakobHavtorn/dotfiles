@@ -49,7 +49,7 @@ One bootstrap concern that owns machine state — brew, OMF, pipx, Obsidian conf
 _Avoid_: script, step, component
 
 **guard**:
-A cheap precondition test at the top of a script, run against the machine at execution time. The repair for a broken install is always the same: delete it, re-apply — the guard sees the deletion and the layer reinstalls.```
+A cheap precondition test at the top of a script, run against the machine at execution time. The repair for a broken install is always the same: delete it, re-apply — the guard sees the deletion and the layer reinstalls.
 _Avoid_: skip condition, precheck
 
 **non-fatal**:
@@ -72,13 +72,13 @@ Runs on every apply, after file application; guard-first and idempotent, so a se
 **run_before**:
 Runs on every apply, before file application; same guard rule, and the number orders scripts within a phase.
 
-**defer window**:
-The always-fresh list of defers `run_after_98` computes at the end of an apply. It keeps no state, so a cleared precondition drops out on the next apply.
-_Avoid_: defer queue, failure list
+**defer list**:
+The defers `run_after_98` records at the end of an apply. Nothing is stored, so a cleared precondition drops out on the next apply.
+_Avoid_: defer window, defer queue, failure list
 
-**probe home**:
-`run_after_98` — the single script where a new layer registers its precondition probes, so the report never changes when layers are added.
-_Avoid_: probe registry
+**probe registry**:
+`run_after_98` — the single place a new layer registers its precondition probes, so the report never changes when layers are added.
+_Avoid_: probe home, probe host
 
 **self-heal**:
 A deferred layer's ability to clear on a later apply once its precondition exists. No manual repair needed.
@@ -146,6 +146,6 @@ _Avoid_: user-level, sudoless
 A coding-agent tool this repo wires models, plugins, and MCP servers into: opencode, OMP, Claude Code, Codex, Pi, Hermes.
 _Avoid_: client, IDE
 
-**universal store**:
-`~/.agents/skills` — the agent-skills store the harnesses share, so one skill install serves them all.
-_Avoid_: shared skills dir
+**skills store**:
+`~/.agents/skills` — the skills directory every harness reads, so one install serves them all.
+_Avoid_: universal store, shared skills dir
