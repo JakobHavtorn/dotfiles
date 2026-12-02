@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Self-healing launcher for Claude Code (npm-global install).
 #
-# claude-code's background auto-updater sometimes leaves bin/claude.exe as the
-# 500-byte placeholder stub, so every launch fails with "Error: claude native
-# binary not installed" until the postinstall is run again
+# claude-code's background auto-updater sometimes replaces bin/claude.exe
+# with a placeholder shell-script stub, so every launch fails with "Error:
+# claude native binary not installed" until the postinstall runs again
 # (anthropics/claude-code#62684, #88091, #86941).
 #
-# This wrapper detects the stub — a "#!" script where the real binary starts
-# with Mach-O or ELF magic — reruns the postinstall once, then execs the real
-# binary.
+# The stub's first line varies between releases (a "#!" shebang in some, a
+# bare "echo" in others), so signature checks on the stub are unreliable.
+# The stable fact is the real binary: it starts with Mach-O or ELF magic.
+# This wrapper checks the first four bytes; when they are not a native
+# binary magic, it reruns the postinstall once, then execs the binary.
 #
 # REMOVE when claude-code's auto-updater reliably runs its postinstall
 # (watch github.com/anthropics/claude-code issues #88091 and #86941).
@@ -25,11 +27,25 @@ if [ ! -d "$pkg" ]; then
     exit 127
 fi
 
-if head -c 2 "$exe" 2>/dev/null | grep -q '#!'; then
-    node "$pkg/install.cjs" >/dev/null 2>&1
+# True when exe starts with a native binary magic: Mach-O (thin and
+# universal, both endiannesses) or ELF.
+is_native() {
+    case "$(head -c 4 "$exe" 2>/dev/null | od -An -tx1 | tr -d ' \n')" in
+        cffaedfe | cefaedfe | feedface | feedfacf | cafebabe | bebafeca | 7f454c46)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+if is_native; then
+    exec "$exe" "$@"
 fi
 
-if [ -x "$exe" ]; then
+# Stub detected: rerun the postinstall, then re-check.
+node "$pkg/install.cjs" >/dev/null 2>&1
+
+if is_native; then
     exec "$exe" "$@"
 fi
 
