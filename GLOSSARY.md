@@ -1,0 +1,147 @@
+# Dotfiles
+
+Chezmoi applies authored configs to `$HOME`; `dump.sh` captures observed state into manifests. This glossary fixes the meaning of the terms AGENTS.md and the scripts use — one word, one meaning.
+
+## Language
+
+### Config model
+
+**authored config**:
+A config this repo hand-writes as a chezmoi source file — you write it, chezmoi applies it.
+_Avoid_: hand-written config, source file
+
+**observed config**:
+Machine state an external tool owns and this repo captures instead of authors.
+_Avoid_: generated config, dump output
+
+**manifest**:
+A readable-in-git file under `chezmoi/manifests/` that records observed state. Installation is one way, manifest → machine; manifests are never written back to `$HOME`.
+_Avoid_: declaration, lockfile
+
+**dump**:
+The daily capture of machine state into manifests, run by launchd (`scripts/dump.sh`).
+_Avoid_: backup, export
+
+**curation gate**:
+PR review — the only place a manifest change is accepted. `dump.sh` regenerates; review decides.
+_Avoid_: review gate, approval step
+
+**additive-only**:
+The dump pipeline property: deleting a manifest line never uninstalls the thing it names. Uninstalls stay manual.
+_Avoid_: non-destructive
+
+### Run model
+
+**bootstrap**:
+One full run that converges a machine: one or more applies, the run scripts, and the end-of-run report.
+_Avoid_: install, setup
+
+**apply**:
+The chezmoi operation that writes managed files and runs the scripts — no rollback, no transaction; a failure mid-apply leaves earlier files written.
+_Avoid_: sync, push
+
+**layer**:
+One bootstrap concern that owns machine state — brew, OMF, pipx, Obsidian config, macOS defaults. Realized as one or more run scripts, probed by `run_after_98`; a single script is not a layer.
+_Avoid_: script, step, component
+
+**guard**:
+A cheap precondition test at the top of a script, evaluated at execution time. Guards make recovery flows work: delete the file, re-apply.
+_Avoid_: skip condition, precheck
+
+**non-fatal**:
+Describes a layer or command whose failure is logged but never aborts the apply.
+_Avoid_: optional, best-effort
+
+**opt-out**:
+An environment variable that deliberately skips one interactive layer (`SKIP_HOMEBREW_INSTALL`, `SKIP_GITHUB_SSH_SEED`). An opt-out is a choice, not failure handling.
+_Avoid_: kill switch, feature flag
+
+**run_once**:
+Runs exactly once per machine; chezmoi records it in its state DB. The prefix is a guard, not idempotency — the body stays safe to re-run. Escape hatch: `chezmoi state delete-bucket --bucket=scriptState`.
+
+**run_onchange**:
+Re-runs only when the script's own rendered content changes; embedded facts flip that hash when the world outside the script changes.
+
+**run_after**:
+Runs on every apply, after file application; guard-first and idempotent, so a settled machine pays only a guard test.
+
+**run_before**:
+Runs on every apply, before file application; same guard rule, and the number orders scripts within a phase.
+
+**defer window**:
+The always-fresh list of defers `run_after_98` computes at the end of an apply. It keeps no state, so a cleared precondition drops out on the next apply.
+_Avoid_: defer queue, failure list
+
+**probe home**:
+`run_after_98` — the single script where a new layer registers its precondition probes, so the report never changes when layers are added.
+_Avoid_: probe registry
+
+**self-heal**:
+A deferred layer's ability to clear on a later apply once its precondition exists. No manual repair needed.
+_Avoid_: retry, back-fill
+
+**seed**:
+To place one prerequisite before the repo exists on a machine. The SSH seeder runs pre-clone via curl and byte-matches what chezmoi manages, so the first apply converges with no diff.
+_Avoid_: preinstall, bootstrap
+
+### Facts
+
+**fact**:
+A comment inside a `run_onchange` script whose rendered value participates in the script's content hash. When the world the fact describes changes, the hash flips and the script re-runs.
+_Avoid_: marker, cache key
+
+**manifest hash**:
+A fact that embeds a manifest file's checksum, so a manifest edit re-triggers the layer that installs it.
+
+**presence fact**:
+A fact that embeds a probe for an installable precondition (a tool's path or version). The probe finds the tool without the shell's PATH, because chezmoi renders facts in its own environment.
+
+**identity fact**:
+A fact that embeds the rendered identity set, so an identity change re-runs the layers scoped to identities.
+
+**bearer fact**:
+A fact that embeds whether an auth secret exists in the environment, so the layer retries once the secret lands.
+
+**dependency hash**:
+A fact that embeds another script's rendered hashes, so a re-render that clobbers this layer's output re-triggers the repair.
+
+### Log levels
+
+**skip**:
+A routine outcome — the layer had nothing to do. Needs no follow-up.
+
+**defer**:
+An unfinished outcome — the layer could not run, because a precondition is missing. Defers replay in the report with a fix hint and clear on a later apply. A skip is routine; a defer is unfinished work.
+_Avoid_: postpone, warning
+
+**warn**:
+A recoverable problem — the layer ran, but something needs attention. Replays in the report.
+
+**error**:
+A failure that stopped a layer. The apply still completes, and the report replays the error with the log path.
+
+**session log**:
+The plain-text log at `~/.local/state/dotfiles/last-apply.log`. Every `log_*` call tees a line to it; `run_before_00` rotates it, so every line belongs to the current apply.
+_Avoid_: apply log, run log
+
+### Machine scope
+
+**identity**:
+The primary machine identity, one of `work` or `personal`. The first-listed entry in `.identity`; it sets the git author and names the session log.
+_Avoid_: profile, mode
+
+**identity set**:
+Every active identity on the machine, in `.identity_set`. Layers scope with `has` membership; `dig "identity_set" (list .identity) .` falls back to the primary for configs written before the set existed.
+_Avoid_: roles
+
+**rootless**:
+Installed without root, into user-writable paths (`~/.local/bin`). The Linux strategy: no sudo, no system packages.
+_Avoid_: user-level, sudoless
+
+**harness**:
+A coding-agent tool this repo wires models, plugins, and MCP servers into: opencode, OMP, Claude Code, Codex, Pi, Hermes.
+_Avoid_: client, IDE
+
+**universal store**:
+`~/.agents/skills` — the agent-skills store the harnesses share, so one skill install serves them all.
+_Avoid_: shared skills dir

@@ -182,7 +182,7 @@ The ci-local.sh checks, runnable on demand; pre-commit adds hygiene hooks on top
 
 ## Layout
 
-See [AGENTS.md](AGENTS.md) for the repo layout, conventions, and agent guidelines.
+See [AGENTS.md](AGENTS.md) for the repo layout, conventions, and agent guidelines. [GLOSSARY.md](GLOSSARY.md) defines the repo's terms; [docs/adr/](docs/adr/) holds the decisions and their rationale.
 
 ## Temporary workarounds
 

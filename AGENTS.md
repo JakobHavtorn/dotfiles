@@ -21,6 +21,8 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 |---|---|
 | `AGENTS.md` | This file — agent guidance for working on the repo |
 | `README.md` | User-facing docs |
+| `GLOSSARY.md` | Domain glossary — one word, one meaning, for the terms AGENTS.md and the scripts use |
+| `docs/adr/` | Decision records — the *why* behind the conventions, numbered `0001-…` |
 | `.github/workflows/` | CI |
 | `scripts/check-bootstrap.sh` | Platform-agnostic interrupted-apply detector; called from dump.sh and CI |
 | `scripts/ci-local.sh` | Local runner for all lint checks: JSON validation, shellcheck, `set -euo pipefail` check, template rendering for both identities. Called by `.pre-commit-config.yaml` and `.github/workflows/lint.yml` — single source of truth |
@@ -101,6 +103,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 
 ## Conventions
 
+- Documentation: `GLOSSARY.md` defines this repo's terms — one word, one meaning; a change that introduces a new term updates it. A decision that is hard to reverse, surprising without context, and a real trade-off gets an ADR in `docs/adr/` (scan for the highest number, increment). AGENTS.md keeps the operative what and how; ADRs hold the why.
 - Identity model: `.identity` is the primary identity (first listed — git author, session log). `.identity_set` holds every active identity; scoped layers test membership with `has`, using `dig "identity_set" (list .identity) .` so configs written before the set existed fall back to the single-item list `[.identity]`. `IDENTITY="work,personal"` activates several identities; re-run `chezmoi init` to change.
 
 - Two config management strategies. Authored configs (fish, herdr, k9s, SSH, git, omp, LaunchAgents plists) live as chezmoi source files in `dot_config/`, `dot_omp/`, `Library/`. You write them, chezmoi applies them. Observed state from external tools (Brewfile, pipx.txt, omf.txt, macOS defaults, Obsidian vault config) lives in `manifests/`. `dump.sh` captures it daily, PR review is the curation gate, `run_onchange` scripts install it. The split: if you hand-write it, it is a source file; if a tool generates it, it is a manifest.
@@ -113,7 +116,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 
 ### Run-script trigger policy
 
-- Trigger choice follows where the decision's state lives: `run_onchange_*` + an embedded input hash when the repo input is authoritative and the layer is expensive to re-run (brew bundle, OMF, pipx); `run_after_*` + guard when machine state decides — the guard tests reality at execution time, so recovery flows ("delete the file and re-apply") always work. Presence facts are the price of keeping an expensive machine-state layer on `run_onchange_*`; never pay it for a cheap layer.
+- Trigger choice follows where the decision's state lives: `run_onchange_*` + an embedded input hash when the repo input is authoritative and the layer is expensive to re-run (brew bundle, OMF, pipx); `run_after_*` + guard when machine state decides — the guard tests reality at execution time, so recovery flows ("delete the file and re-apply") always work. Presence facts are the price of keeping an expensive machine-state layer on `run_onchange_*`; never pay it for a cheap layer. The full fact taxonomy — manifest hash, presence fact, identity fact, bearer fact, dependency hash — is defined in `GLOSSARY.md`.
 - `run_before_*`/`run_after_*` (no once/onchange) — every apply. Use for interactive or precondition-dependent steps; guard-first and idempotent, so a settled machine pays only a guard test. Opt-outs: `SKIP_HOMEBREW_INSTALL`, `SKIP_GITHUB_SSH_SEED`.
 - `run_onchange_*` — embed a presence fact for every installable precondition, so a guard-skip cannot permanently silence the layer: `#   brew: {{ output "sh" "-c" "<probe>" | trim }}` (copy the exact form from any `run_onchange_*` header). The probe must find the tool without the shell's PATH — chezmoi renders facts in its own environment. When the fact flips, the rendered hash changes and the script re-runs.
 - `run_once_*` — only when nothing can defer (`run_once_after_05-ssh-config`).
