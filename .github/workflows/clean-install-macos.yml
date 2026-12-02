@@ -19,7 +19,7 @@ jobs:
       - name: chezmoi apply (identity=work)
         run: |
           mkdir -p "$HOME/.config/chezmoi"
-          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
+          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work"]\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
           chezmoi apply
 
       - name: Verify fish
@@ -70,7 +70,7 @@ jobs:
       - name: chezmoi apply (identity=work)
         run: |
           mkdir -p "$HOME/.config/chezmoi"
-          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
+          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work"]\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
           chezmoi apply
 
       - name: Verify fish

@@ -10,7 +10,7 @@ One command, no prerequisites — the repo is public and clones over HTTPS:
 IDENTITY=work sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init --apply jakobhavtorn/dotfiles
 ```
 
-Without `IDENTITY`, you'll be prompted for a machine identity (`work` / `personal`).
+Without `IDENTITY`, you'll be prompted for a machine identity: `work`, `personal`, or several comma-separated (`work,personal`). To change identity later, re-run `chezmoi init` with `IDENTITY` set.
 
 agent-skills is public too, so its clone — skills for every harness — succeeds without credentials during the apply. Add `--ssh` to bootstrap over SSH instead; that path needs the key seeded first (below).
 
@@ -24,7 +24,7 @@ Nothing blocks the run — missing pieces defer, and the report (the last step o
 - A GitHub account you can sign into — the browser opens to add a new SSH key.
 - `CORTI_BEARER` in `~/.env` (from your password manager) — without it the Corti model wiring defers.
 - Linux: `curl ca-certificates git xz-utils unzip` (see [Linux prerequisites](#linux-prerequisites)).
-- The machine identity: `work` or `personal` — `IDENTITY=work` in the env skips the prompt.
+- The machine identity: `work`, `personal`, or several comma-separated (`work,personal`) — `IDENTITY=work` in the env skips the prompt. The first entry is the git author; every entry's layers apply.
 
 **During the run — input is expected at:**
 

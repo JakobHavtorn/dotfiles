@@ -32,7 +32,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 
 | Path | Description |
 |---|---|
-| `chezmoi/.chezmoi.toml.tmpl` | Prompts on init (identity: work/personal); `IDENTITY` env var skips the prompt |
+| `chezmoi/.chezmoi.toml.tmpl` | Prompts on init (identity: one or more of work/personal, comma-separated, e.g. `IDENTITY="work,personal"`; first entry is primary — git author); `IDENTITY` env var skips the prompt |
 | `chezmoi/.chezmoiignore.tmpl` | Excludes non-home-target files, platform-specific paths (k9s, Library on linux), and identity-scoped files (models.yml off non-work machines) |
 | `chezmoi/.chezmoidata.yaml` | Non-secret shared facts (identities, notion deny-list, MCP servers, corti models) — single source of truth for templates |
 | `chezmoi/dot_config/` | Maps to `~/.config/` |
@@ -100,6 +100,8 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `chezmoi/Library/LaunchAgents/` | launchd plist for daily dump.sh + dump-pr.sh (no `dot_` prefix — Library is not hidden) |
 
 ## Conventions
+
+- Identity model: `.identity` is the primary identity (first listed — git author, session log). `.identity_set` holds every active identity; scoped layers test membership with `has`, using `dig "identity_set" (list .identity) .` so configs written before the set existed fall back to the single-item list `[.identity]`. `IDENTITY="work,personal"` activates several identities; re-run `chezmoi init` to change.
 
 - Two config management strategies. Authored configs (fish, herdr, k9s, SSH, git, omp, LaunchAgents plists) live as chezmoi source files in `dot_config/`, `dot_omp/`, `Library/`. You write them, chezmoi applies them. Observed state from external tools (Brewfile, pipx.txt, omf.txt, macOS defaults, Obsidian vault config) lives in `manifests/`. `dump.sh` captures it daily, PR review is the curation gate, `run_onchange` scripts install it. The split: if you hand-write it, it is a source file; if a tool generates it, it is a manifest.
 - Some authored configs live in their own repos rather than as chezmoi source files. The Hermes profile distribution is one example: it has a native install mechanism (`hermes profile install github.com/...`) that expects a standalone git repo, so the dotfiles repo invokes it via `run_onchange_after_88-hermes-config.sh.tmpl` without containing the content. This mirrors how the Brewfile and pipx.txt reference packages by name or URL rather than inlining them — the dotfiles repo holds references, not the packages themselves. Obsidian config, by contrast, has no equivalent distribution mechanism, so it lives as a manifest in `manifests/obsidian/` and is installed by a copy script.
