@@ -40,6 +40,10 @@ _Avoid_: install, setup
 The chezmoi operation that writes managed files and runs the scripts — no rollback, no transaction; a failure mid-apply leaves earlier files written.
 _Avoid_: sync, push
 
+**update**:
+The chezmoi operation that pulls the source repo and then applies — `git pull` plus one apply.
+_Avoid_: upgrade
+
 **layer**:
 One bootstrap concern that owns machine state — brew, OMF, pipx, Obsidian config, macOS defaults. Realized as one or more run scripts, probed by `run_after_98`; a single script is not a layer.
 _Avoid_: script, step, component
