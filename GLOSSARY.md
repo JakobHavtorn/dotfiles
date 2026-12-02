@@ -49,7 +49,7 @@ One bootstrap concern that owns machine state — brew, OMF, pipx, Obsidian conf
 _Avoid_: script, step, component
 
 **guard**:
-A cheap precondition test at the top of a script, evaluated at execution time. Guards make recovery flows work: delete the file, re-apply.
+A cheap precondition test at the top of a script, run against the machine at execution time — never against a record of past runs. The repair for a broken install is always the same: delete it, re-apply — the guard sees the deletion and the layer reinstalls.
 _Avoid_: skip condition, precheck
 
 **non-fatal**:
