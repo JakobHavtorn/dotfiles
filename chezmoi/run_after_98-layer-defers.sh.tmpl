@@ -4,12 +4,12 @@
 # Runs on every apply, right before the report. Probes each layer's
 # machine-state preconditions; a missing one records
 # log_defer "<thing> — <fix>", which the report replays at the end of the
-# apply. Because this script runs every apply, the defer window is always
+# apply. Because this script runs every apply, the defer list is always
 # fresh: a fixed precondition clears on the next apply, with no state
-# kept anywhere. This is the probe home — a new layer adds its probe
-# here and the report never changes. Silent when clean: no section
-# header, zero output when nothing defers. Defers cover machine state
-# only — a layer that runs and fails records warn/error itself.
+# kept anywhere. This is the probe registry — a new layer registers
+# its probe here, and the report never changes. Silent when clean: no
+# section header, zero output when nothing defers. Defers cover machine
+# state only — a layer that runs and fails records warn/error itself.
 #
 # The probes run with env.sh's PATH corrections, like the layer scripts
 # they mirror — they find tools on disk regardless of the invoking
