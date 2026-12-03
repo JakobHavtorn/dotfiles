@@ -22,11 +22,11 @@ fi
 # changing terminal behavior.
 # run_before_00-init-session-log rotates and truncates $_SESSION_LOG at
 # apply start, so every line in it belongs to the current apply by
-# construction. Line format (a contract — the end-of-apply report reads
-# warn/error/defer lines back):
+# construction. Line format — written by _session_write, read back by
+# session_read (the end-of-apply report replays warn/error/defer lines);
+# scripts/ci-local.sh round-trips the two:
 #   HH:MM:SS LEVEL message            levels: section ok info skip warn error defer
 #       <indented output lines>       4-space indent, from log_run/log_tee
-# Message slice: warn at offset 14, error and defer at offset 15.
 # All writes are fail-safe: an unusable $_SESSION_STATE_DIR degrades
 # logging to terminal-only; no write path can fail the calling script.
 _SESSION_STATE_DIR="$HOME/.local/state/dotfiles"
@@ -57,6 +57,24 @@ _session_write_output() {
     # surface through the caller's pipefail and break the never-fails
     # contract.
     return 0
+}
+
+# Read the session log back — the read side of the line format written
+# by _session_write. Usage: session_read LEVEL [LEVEL...]
+# Prints one "LEVEL message" line per matching record, deduplicated per
+# whole log line, in log order. Never fails: a missing or unreadable
+# $_SESSION_LOG reads as no output, exit 0. Readers must not parse the
+# log file themselves — the format lives here, next to its writer.
+session_read() {
+    [ "$#" -ge 1 ] || return 0
+    [ -f "$_SESSION_LOG" ] || return 0
+    local _session_alt="" _session_lvl
+    for _session_lvl in "$@"; do
+        _session_alt="${_session_alt:+$_session_alt|}$_session_lvl"
+    done
+    grep -E "^[0-9]{2}:[0-9]{2}:[0-9]{2} ($_session_alt) " "$_SESSION_LOG" 2>/dev/null \
+        | awk '!seen[$0]++ { _lvl = $2; sub(/^[^ ]+ [^ ]+ /, ""); print _lvl " " $0 }' \
+        || true
 }
 
 # Pipe a loud non-interactive command's live output through the session log:
