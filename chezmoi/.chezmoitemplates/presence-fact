@@ -1,0 +1,31 @@
+{{/*
+presence-fact — the single authored origin of the run_onchange presence-fact
+probe. Renders exactly one fact line of a script's fact block:
+
+    <label>: present|absent
+
+Call sites keep their comment prefix and include this partial:
+
+    #   {{ includeTemplate "presence-fact" (dict "label" "brew" "tool" "brew") }}
+
+Fact taxonomy (GLOSSARY.md): a run_onchange_* script embeds facts that
+flip its rendered-content hash when a precondition changes, so a
+guard-skip can never permanently silence the layer. This partial is the
+presence-fact species — "is this installable tool on disk yet?".
+
+The PATH prefix is the load-bearing part and lives only in the string
+below: it names every install location (both brew prefixes, then
+~/.local/bin) because chezmoi renders facts in its own environment,
+without the shell's PATH. It mirrors the PATH policy shared/env.sh
+installs at runtime. Change the probe here — never re-copy it into a
+script header.
+
+Keys:
+  label — fact name in the rendered comment; may contain spaces
+          (e.g. "claude cli")
+  tool  — the command name that `command -v` probes (e.g. "claude")
+
+Whitespace is owned here: this template renders "label: result" with no
+leading or trailing whitespace, so the rendered script bytes stay stable.
+*/}}
+{{- printf "%s: %s" .label (trim (output "sh" "-c" (printf "PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH command -v %s >/dev/null 2>&1 && echo present || echo absent" .tool))) -}}
