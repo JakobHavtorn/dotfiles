@@ -1,15 +1,44 @@
 #!/usr/bin/env bash
 # run_after_98-layer-defers.sh.tmpl
 #
-# Runs on every apply, right before the report. Probes each layer's
-# machine-state preconditions; a missing one records
-# log_defer "<thing> — <fix>", which the report replays at the end of the
-# apply. Because this script runs every apply, the defer list is always
-# fresh: a fixed precondition clears on the next apply, with no state
-# kept anywhere. This is the probe registry — a new layer registers
-# its probe here, and the report never changes. Silent when clean: no
-# section header, zero output when nothing defers. Defers cover machine
-# state only — a layer that runs and fails records warn/error itself.
+# Runs on every apply, right before the report. This is the probe
+# registry — the single place a layer registers its precondition
+# probes, so the report never changes when layers are added. The
+# registry is data: $probes below holds one declarative entry per
+# layer, and the template renders each in-scope entry into a probe.
+# Adding a layer's probe = adding one entry. A missing precondition
+# records log_defer "<thing> — <fix>", which the report replays at
+# the end of the apply. Because this script runs every apply, the
+# defer list is always fresh: a fixed precondition clears on the
+# next apply, with no state kept anywhere. Silent when clean: no
+# section header, zero output when nothing defers. Defers cover
+# machine state only — a layer that runs and fails records
+# warn/error itself.
+#
+# Entry fields — probe sources are mutually exclusive, first match wins:
+#   probe    raw bash condition; succeeds when the precondition holds
+#   app      cask .app bundle: checks /Applications and ~/Applications;
+#            probe and defer message derive from the bundle name
+#   tool     command -v <tool>
+#   file     [ -f <path> ]
+#   dir      [ -d <path> ]
+#   fix      the defer message (log_defer argument), in full; required
+#            unless app derives it
+#   cask     Brewfile cask token this probe mirrors; render-checked
+#            against chezmoi/manifests/Brewfile for parity
+#   os       render the probe only on this OS (.chezmoi.os)
+#   identity render the probe only when this identity is in
+#            identity_set (falls back to .identity when absent)
+#
+# Brewfile cask parity is enforced at render time, in both
+# directions: every appdir cask in the Brewfile must have an entry
+# here, and every entry's cask token must exist in the Brewfile.
+# Drift fails the render with a fail() message — ci-local.sh renders
+# this file for work/personal/dual, so drift fails lint before it
+# reaches a machine. The cask token → .app bundle name mapping stays
+# explicit in each entry because it is not mechanically derivable
+# (hermes-desktop → Hermes.app); the cask field ties each probe to
+# its Brewfile line.
 #
 # The probes run with env.sh's PATH corrections, like the layer scripts
 # they mirror — they find tools on disk regardless of the invoking
@@ -26,49 +55,89 @@ if is_ci; then
 fi
 
 _has() { command -v "$1" >/dev/null 2>&1; }
-
-if ! _has brew && [ ! -x /opt/homebrew/bin/brew ]; then
-    log_defer "homebrew — see README 'Homebrew (macOS)', then re-apply"
-fi
-_has fish || log_defer "fish — arrives with brew bundle — re-apply from any shell to pick it up"
-_has npx  || log_defer "node/npx — arrives with brew bundle — re-apply from any shell to pick it up"
-_has jq   || log_defer "jq — arrives with brew bundle — re-apply from any shell to pick it up"
-_has duti || log_defer "duti — arrives with brew bundle — re-apply from any shell to pick it up"
-_has pipx || log_defer "pipx — arrives with brew bundle — re-apply from any shell to pick it up"
-_has bun  || log_defer "bun — arrives with brew bundle — re-apply from any shell to pick it up"
-_has claude || log_defer "claude cli — arrives with brew bundle (npm globals) — re-apply from any shell to pick it up"
-_has herdr || log_defer "herdr — brew (darwin) or remote-tools (linux) — re-apply once present"
-{{ if has "personal" (dig "identity_set" (list .identity) .) -}}
-_has taxhelper || log_defer "taxhelper — arrives with pipx — re-apply from any shell to pick it up"
-{{ end -}}
-_has uv || log_defer "uv — brew (darwin) or remote-tools (linux) — re-apply once present"
-
-if _has fish && ! fish -c 'type -q omf' >/dev/null 2>&1; then
-    log_defer "oh-my-fish — re-runs once fish is present (run_onchange_after_60)"
-fi
-
-[ -f "$HOME/.ssh/id_github" ] || log_defer "github ssh key — re-apply in a terminal, or run scripts/seed-github-ssh.sh"
-
-if [ -f "$HOME/.env" ] && grep -q '^CORTI_BEARER=' "$HOME/.env" 2>/dev/null; then
+{{ $ids := dig "identity_set" (list .identity) . -}}
+{{- $raw := list
+    (dict "probe" "_has brew || [ -x /opt/homebrew/bin/brew ]" "fix" "homebrew — see README 'Homebrew (macOS)', then re-apply")
+    (dict "tool" "fish" "fix" "fish — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "npx" "fix" "node/npx — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "jq" "fix" "jq — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "duti" "fix" "duti — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "pipx" "fix" "pipx — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "bun" "fix" "bun — arrives with brew bundle — re-apply from any shell to pick it up")
+    (dict "tool" "claude" "fix" "claude cli — arrives with brew bundle (npm globals) — re-apply from any shell to pick it up")
+    (dict "tool" "herdr" "fix" "herdr — brew (darwin) or remote-tools (linux) — re-apply once present")
+    (dict "tool" "taxhelper" "fix" "taxhelper — arrives with pipx — re-apply from any shell to pick it up" "identity" "personal")
+    (dict "tool" "uv" "fix" "uv — brew (darwin) or remote-tools (linux) — re-apply once present")
+    (dict "probe" "! _has fish || fish -c 'type -q omf' >/dev/null 2>&1" "fix" "oh-my-fish — re-runs once fish is present (run_onchange_after_60)")
+    (dict "file" "$HOME/.ssh/id_github" "fix" "github ssh key — re-apply in a terminal, or run scripts/seed-github-ssh.sh")
+    (dict "probe" "[ -f \"$HOME/.env\" ] && grep -q '^CORTI_BEARER=' \"$HOME/.env\" 2>/dev/null" "fix" "CORTI_BEARER — add to ~/.env, then re-apply and restart the opencode service — the models wiring re-runs once the bearer is present; a service started before it keeps a stale environment")
+    (dict "cask" "slack" "app" "Slack.app" "os" "darwin")
+    (dict "cask" "obsidian" "app" "Obsidian.app" "os" "darwin")
+    (dict "cask" "zotero" "app" "Zotero.app" "os" "darwin")
+    (dict "cask" "hermes-desktop" "app" "Hermes.app" "os" "darwin")
+    (dict "cask" "font-fira-code-nerd-font" "file" "$HOME/Library/Fonts/FiraCodeNerdFontMono-Regular.ttf" "fix" "fira code nerd font mono — brew bundle font cask; when installed but invisible to the font picker, a reboot re-registers" "os" "darwin")
+    (dict "dir" "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian" "fix" "obsidian vault — sign into iCloud, let the vault sync, then re-apply" "os" "darwin")
+}}
+{{- /* Normalize: every key present on every entry, missing fields as "" —
+     dot access on a missing dict key is a template error in chezmoi. */ -}}
+{{- $probes := list -}}
+{{- range $e := $raw -}}
+{{-   $probes = append $probes (dict
+        "probe" (dig "probe" "" $e)
+        "app" (dig "app" "" $e)
+        "tool" (dig "tool" "" $e)
+        "file" (dig "file" "" $e)
+        "dir" (dig "dir" "" $e)
+        "fix" (dig "fix" "" $e)
+        "cask" (dig "cask" "" $e)
+        "os" (dig "os" "" $e)
+        "identity" (dig "identity" "" $e)
+    ) -}}
+{{- end -}}
+{{- $brewfile := include "manifests/Brewfile" -}}
+{{- $bflines := splitList "\n" $brewfile -}}
+{{- /* Parity, direction 1: every appdir cask in the Brewfile needs an entry. */ -}}
+{{- range $line := $bflines -}}
+{{-   if and (hasPrefix "cask \"" $line) (contains "appdir" $line) -}}
+{{-     $token := $line | trimPrefix "cask \"" | splitList "\"" | first -}}
+{{-     $found := false -}}
+{{-     range $e := $probes -}}
+{{-       if $e.cask }}{{ if eq $e.cask $token }}{{ $found = true }}{{ end }}{{ end -}}
+{{-     end -}}
+{{-     if not $found }}{{ fail (printf "run_after_98 probe registry: Brewfile appdir cask %q has no probe entry — add one to $probes" $token) }}{{ end -}}
+{{-   end -}}
+{{- end -}}
+{{- /* Parity, direction 2: every entry cask token must exist in the Brewfile. */ -}}
+{{- range $e := $probes -}}
+{{-   if $e.cask -}}
+{{-     $found := false -}}
+{{-     range $line := $bflines -}}
+{{-       if hasPrefix "cask \"" $line -}}
+{{-         $token := $line | trimPrefix "cask \"" | splitList "\"" | first -}}
+{{-         if eq $e.cask $token }}{{ $found = true }}{{ end -}}
+{{-       end -}}
+{{-     end -}}
+{{-     if not $found }}{{ fail (printf "run_after_98 probe registry: probe mirrors Brewfile cask %q, but the Brewfile has no such cask — remove the entry or fix its cask field" $e.cask) }}{{ end -}}
+{{-   end -}}
+{{- end -}}
+{{- range $e := $probes -}}
+{{-   $probe := $e.probe -}}
+{{-   if $e.app }}{{ $probe = printf "[ -d \"/Applications/%s\" ] || [ -d \"$HOME/Applications/%s\" ]" $e.app $e.app }}{{ end -}}
+{{-   if $e.tool }}{{ $probe = printf "_has %s" $e.tool }}{{ end -}}
+{{-   if $e.file }}{{ $probe = printf "[ -f \"%s\" ]" $e.file }}{{ end -}}
+{{-   if $e.dir }}{{ $probe = printf "[ -d \"%s\" ]" $e.dir }}{{ end -}}
+{{-   $fix := $e.fix -}}
+{{-   if $e.app }}{{ $fix = printf "%s — brew bundle cask — run: brew bundle install --file chezmoi/manifests/Brewfile" $e.app }}{{ end -}}
+{{-   $in_scope := true -}}
+{{-   if $e.os }}{{ if ne $e.os $.chezmoi.os }}{{ $in_scope = false }}{{ end }}{{ end -}}
+{{-   if $e.identity }}{{ if not (has $e.identity $ids) }}{{ $in_scope = false }}{{ end }}{{ end -}}
+{{-   if $in_scope }}
+{{ if or $e.tool $e.file $e.dir }}{{ $probe }} || log_defer "{{ $fix }}"
+{{ else }}if {{ $probe }}; then
     :
 else
-    log_defer "CORTI_BEARER — add to ~/.env, then re-apply and restart the opencode service — the models wiring re-runs once the bearer is present; a service started before it keeps a stale environment"
+    log_defer "{{ $fix }}"
 fi
-
-{{ if eq .chezmoi.os "darwin" -}}
-# Cask GUI apps — installed to ~/Applications (appdir); /Applications is
-# checked for pre-appdir installs. Missing means the cask layer has not landed yet.
-for _app in "Slack.app" "Obsidian.app" "Zotero.app" "Hermes.app"; do
-    if [ ! -d "/Applications/$_app" ] && [ ! -d "$HOME/Applications/$_app" ]; then
-        log_defer "$_app — brew bundle cask — run: brew bundle install --file chezmoi/manifests/Brewfile"
-    fi
-done
-# Font file probe: a present file says the cask ran. It cannot see CoreText
-# registration — a file present but invisible to the picker needs a reboot.
-if [ ! -f "$HOME/Library/Fonts/FiraCodeNerdFontMono-Regular.ttf" ]; then
-    log_defer "fira code nerd font mono — brew bundle font cask; when installed but invisible to the font picker, a reboot re-registers"
-fi
-if [ ! -d "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian" ]; then
-    log_defer "obsidian vault — sign into iCloud, let the vault sync, then re-apply"
-fi
-{{ end -}}
+{{ end }}
+{{- end -}}
+{{- end }}
