@@ -9,8 +9,9 @@ source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 # identity fact: {{ join "," (dig "identity_set" (list .identity) .) }}
 
 # Renders both opencode.jsonc and cli.json from templates.
-# cli.json base has user preferences but NOT the herdr plugin entry —
-# run_onchange_after_85-herdr-plugins.sh.tmpl adds that via `herdr integration install opencode`.
+# cli.json has one writer: this render. The template includes the herdr
+# plugin entry (./herdr-opencode). run_onchange_after_85 installs the files
+# that entry points at; it does not rewrite cli.json when the entry is present.
 # Corti model wiring is handled centrally by run_onchange_after_25-corti-models.sh.tmpl.
 # Re-runs when this script or either config template changes.
 
@@ -30,9 +31,8 @@ mkdir -p "$OPENCODE_CONFIG_DIR"
 "$CHEZMOI" execute-template < "$BASE_CONFIG" > "$LIVE_CONFIG"
 log_ok "applied base opencode.jsonc"
 
-# Render cli.json base (user preferences, no herdr plugin entry).
-# run_onchange_after_85-herdr-plugins.sh.tmpl adds the herdr entry via integration install.
+# Render cli.json (user preferences + plugin entries) — the single writer of this file.
 "$CHEZMOI" execute-template < "$CLI_TEMPLATE" > "$CLI_CONFIG"
-log_ok "applied base cli.json"
+log_ok "applied cli.json"
 
 log_ok "opencode config done"
