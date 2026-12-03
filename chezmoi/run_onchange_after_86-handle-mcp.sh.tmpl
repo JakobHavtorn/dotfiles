@@ -14,8 +14,8 @@ source "{{ .chezmoi.sourceDir }}/shared/log.sh"
 source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 
 # presence facts:
-#   claude cli: {{ output "sh" "-c" "PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH command -v claude >/dev/null 2>&1 && echo present || echo absent" | trim }}
-#   uv: {{ output "sh" "-c" "PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH command -v uv >/dev/null 2>&1 && echo present || echo absent" | trim }}
+#   {{ includeTemplate "presence-fact" (dict "label" "claude cli" "tool" "claude") }}
+#   {{ includeTemplate "presence-fact" (dict "label" "uv" "tool" "uv") }}
 #   identity: {{ $ids := dig "identity_set" (list .identity) . }}{{ join "," $ids }}
 
 if is_ci; then

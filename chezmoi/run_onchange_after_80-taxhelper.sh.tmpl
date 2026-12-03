@@ -5,7 +5,7 @@ source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 
 # presence fact — flips this script's content hash when the precondition
 # changes, so a guard-skip never permanently silences this layer:
-#   taxhelper: {{ output "sh" "-c" "PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH command -v taxhelper >/dev/null 2>&1 && echo present || echo absent" | trim }}
+#   {{ includeTemplate "presence-fact" (dict "label" "taxhelper" "tool" "taxhelper") }}
 #   identity: {{ $ids := dig "identity_set" (list .identity) . }}{{ join "," $ids }}
 # Install taxhelper agent skills into the skills store (~/.agents/skills).
 # Taxhelper itself is installed via pipx (see manifests/pipx.txt).
