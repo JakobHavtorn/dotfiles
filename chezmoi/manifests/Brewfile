@@ -87,6 +87,8 @@ cask "azure-cli"
 # GUI applications. appdir: non-admin accounts cannot write /Applications,
 # so casks install to ~/Applications there; identical on admin machines.
 # brew bundle dump strips args — re-add them during dump-PR review.
+# Each appdir cask needs a probe entry in run_after_98-layer-defers.sh.tmpl
+# (cask token -> .app bundle name); the 98 template render-enforces parity.
 cask "slack",          args: { appdir: "~/Applications" }
 cask "obsidian",       args: { appdir: "~/Applications" }
 cask "zotero",         args: { appdir: "~/Applications" }
