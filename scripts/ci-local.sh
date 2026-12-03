@@ -11,6 +11,7 @@
 #   2. Shellcheck on all .sh files (severity: warning, matching CI)
 #   3. set -euo pipefail present in all executable scripts
 #   4. Chezmoi templates render for both identities (work, personal)
+#   5. Session-log read/write contract round-trip (log.sh)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
 # and have side effects unsuitable for a live machine.
@@ -171,6 +172,69 @@ if command -v chezmoi >/dev/null 2>&1; then
     unset _chezmoi_config _chezmoi_cleanup
 else
     log_warn "chezmoi not found — skipping template rendering"
+fi
+
+# ---------------------------------------------------------------------------
+# 5. Session-log read/write contract (log.sh)
+# ---------------------------------------------------------------------------
+# log.sh owns both sides of the session-log line format: the log_* write
+# path and session_read. Round-trip them through the module's own
+# functions under a sandboxed HOME — log.sh derives its state dir from
+# $HOME at source time, so the real session log is never touched. The
+# subshell keeps the re-source and its writes contained.
+log_info "round-tripping session-log read/write contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/session-log-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+
+    # A missing log reads as no output, exit 0.
+    _rt_expect "read of missing log is empty" "" "$(session_read warn error defer)"
+
+    # Round-trip every replayed level through the write functions — the
+    # log file is what is under test, so the terminal echo is dropped.
+    # The other levels must stay invisible to the read.
+    log_warn "w-1 with  double  spaces" >/dev/null
+    log_err "e-1 (punctuation: ok?)" >/dev/null 2>&1
+    log_defer "d-1 fix hint" >/dev/null
+    log_ok "not replayed" >/dev/null
+    log_info "not replayed" >/dev/null
+    log_skip "not replayed" >/dev/null
+    _rt_expect "levels, order, and messages round-trip" \
+        $'warn w-1 with  double  spaces\nerror e-1 (punctuation: ok?)\ndefer d-1 fix hint' \
+        "$(session_read warn error defer)"
+    _rt_expect "single-level read" \
+        $'defer d-1 fix hint' \
+        "$(session_read defer)"
+    _rt_expect "read of a never-written level is empty" "" "$(session_read section)"
+
+    # An unreadable log reads as no output, exit 0. Point _SESSION_LOG at
+    # a directory, read, then restore — so the assertion's own log_ok
+    # writes to a usable log.
+    _rt_real_log="$_SESSION_LOG"
+    mkdir "$_rt_home/log-is-a-dir"
+    _SESSION_LOG="$_rt_home/log-is-a-dir"
+    _rt_unreadable="$(session_read warn)"
+    _SESSION_LOG="$_rt_real_log"
+    _rt_expect "read of unreadable log is empty" "" "$_rt_unreadable"
+); then
+    log_ok "session-log contract holds"
+else
+    log_err "session-log read/write contract broken"
+    _fail=1
 fi
 
 # ---------------------------------------------------------------------------
