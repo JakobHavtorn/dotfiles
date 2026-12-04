@@ -1,6 +1,6 @@
 providers:
   corti:
-    baseUrl: https://ai.eu.corti.app/v1
+    baseUrl: {{ .coding_agents.corti.base_url }}
     apiKey: CORTI_BEARER
     api: openai-completions
     auth: apiKey

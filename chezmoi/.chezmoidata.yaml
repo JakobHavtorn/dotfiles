@@ -98,10 +98,15 @@ coding_agents:
         args: ["handle-mcp@latest"]
         identity: "personal"
 
-  # Corti model list — single source of truth for models.yml.tmpl,
-  # opencode.jsonc, and the pi config run script (default model).
-  # Work identity only.
+  # Corti provider facts — single source of truth for the endpoint and
+  # model list. Consumers: models.yml.tmpl, opencode.jsonc.tmpl,
+  # aft.jsonc.tmpl, the pi config run script (default model), and the
+  # title-gen core partial (endpoint; first non-reasoning model as the
+  # title fallback). Work identity only.
   corti:
+    # OpenAI-compatible API endpoint, shared by every harness provider
+    # config.
+    base_url: "https://ai.eu.corti.app/v1"
     default_model: "corti-s1"
     models:
       - id: corti-s1
