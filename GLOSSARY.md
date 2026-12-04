@@ -153,3 +153,7 @@ _Avoid_: universal store, shared skills dir, agent-skills clone
 **agent-skills clone**:
 The git clone of the agent-skills repo at `~/.agent-skills` — `run_after_30` syncs it to `origin/main` on every apply, and `skillctl link` links its skills into each harness.
 _Avoid_: skills store
+
+**env file**:
+The user-level secrets store at `~/.env` — one `NAME=value` per line, loaded by fish at shell start, read by bearer probes, written by `envfile_ensure` call sites.
+_Avoid_: .env file, secrets file
