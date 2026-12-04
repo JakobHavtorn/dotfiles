@@ -80,7 +80,7 @@ if [[ -n "${CORTI_BEARER:-}" ]] && ! grep -q '^CORTI_BEARER=' "$ENV_TARGET" 2>/d
 # =============================================================================
 # LLM PROVIDER (Corti)
 # =============================================================================
-# OpenAI-compatible endpoint at https://ai.eu.corti.app/v1
+# OpenAI-compatible endpoint at {{ .coding_agents.corti.base_url }}
 CORTI_BEARER="$CORTI_BEARER"
 EOF
     log_ok "added CORTI_BEARER to $ENV_TARGET"
