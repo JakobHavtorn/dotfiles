@@ -12,6 +12,7 @@
 #   3. set -euo pipefail present in all executable scripts
 #   4. Chezmoi templates render for both identities (work, personal)
 #   5. Session-log read/write contract round-trip (log.sh)
+#   6. Env-file ensure-var contract round-trip (envfile.sh)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
 # and have side effects unsuitable for a live machine.
@@ -80,7 +81,7 @@ _missing=0
 while IFS= read -r _f; do
     [[ -f "$_f" ]] || continue
     case "$_f" in
-        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh) continue ;;
+        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/envfile.sh) continue ;;
     esac
     if ! grep -q 'set -euo pipefail' "$_f"; then
         log_err "missing 'set -euo pipefail': $_f"
@@ -234,6 +235,93 @@ if (
     log_ok "session-log contract holds"
 else
     log_err "session-log read/write contract broken"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Env-file ensure-var contract (envfile.sh)
+# ---------------------------------------------------------------------------
+# envfile_ensure owns the ensure-var operation and its source priority:
+# call-site value, then shell env (explicit override), then the env
+# file, then warn. Round-trip every path under a sandboxed HOME —
+# envfile.sh derives the env-file path from $HOME at source time (the
+# session-log pattern), so the real ~/.env is never touched. The
+# subshell keeps the re-source and its writes contained.
+log_info "round-tripping env-file ensure-var contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/envfile-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/envfile.sh"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+
+    _rt_target="$_rt_home/hermes.env"
+
+    # write: the call-site value lands in the env file, verbatim.
+    envfile_ensure RT_ONE "rt-one fix hint" "value-one" >/dev/null
+    _rt_expect "call-site value written verbatim" \
+        "RT_ONE=value-one" "$(head -1 "$HOME/.env")"
+
+    # present: already in the target — no second copy, no rewrite.
+    envfile_ensure RT_ONE "rt-one fix hint" "value-two" >/dev/null
+    _rt_expect "present is idempotent" \
+        "RT_ONE=value-one" "$(head -1 "$HOME/.env")"
+    _rt_expect "target stays single-line" \
+        "1" "$(wc -l < "$HOME/.env" | tr -d ' ')"
+
+    # read: the env file is the fallback source — its value crosses
+    # into another target (--in), like the Hermes profile .env.
+    envfile_ensure --in "$_rt_target" RT_ONE "rt-one fix hint" >/dev/null
+    _rt_expect "env-file value crosses into the --in target" \
+        "RT_ONE=value-one" "$(head -1 "$_rt_target")"
+
+    # override: the shell env beats the env file.
+    echo "RT_TWO=envfile-value" >> "$HOME/.env"
+    export RT_TWO=shell-value
+    envfile_ensure --in "$_rt_target" RT_TWO "rt-two fix hint" >/dev/null
+    unset RT_TWO
+    _rt_expect "shell env overrides the env file" \
+        "RT_TWO=shell-value" "$(grep '^RT_TWO=' "$_rt_target")"
+
+    # the call-site value beats the shell env — the authoritative-source
+    # semantics the 86 call site depends on.
+    export RT_FOUR=shell-value
+    envfile_ensure RT_FOUR "rt-four fix hint" "plugin-value" >/dev/null
+    unset RT_FOUR
+    _rt_expect "call-site value overrides the shell env" \
+        "RT_FOUR=plugin-value" "$(grep '^RT_FOUR=' "$HOME/.env")"
+
+    # absent: no value resolves anywhere — warn with the message, write
+    # nothing, return 0 (a warn must not kill the caller under set -e).
+    # The warn is asserted through the session log — log.sh's own read
+    # side, the same contract section 5 round-trips.
+    if envfile_ensure --in "$_rt_target" RT_THREE "rt-three fix hint" >/dev/null; then
+        log_ok "absent returns 0"
+    else
+        log_err "absent must return 0"
+        exit 1
+    fi
+    _rt_expect "absent warns with the call-site message" \
+        "warn rt-three fix hint" "$(session_read warn)"
+    _rt_expect "absent writes nothing" \
+        "" "$(grep '^RT_THREE=' "$_rt_target" || true)"
+); then
+    log_ok "env-file ensure-var contract holds"
+else
+    log_err "env-file ensure-var contract broken"
     _fail=1
 fi
 

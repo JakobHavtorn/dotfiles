@@ -16,6 +16,7 @@
 set -euo pipefail
 source "{{ .chezmoi.sourceDir }}/shared/log.sh"
 source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+source "{{ .chezmoi.sourceDir }}/shared/envfile.sh"
 
 # presence facts — flip this script's content hash when preconditions change,
 # so a guard-skip never permanently silences this layer:
@@ -78,14 +79,11 @@ fi
 
 CODEX_CONFIG="$HOME/.codex/config.toml"
 
-# Ensure OBSIDIAN_LOCAL_REST_MCP_TOKEN is in ~/.env (same pattern as CORTI_BEARER)
-ENV_FILE="$HOME/.env"
-if ! grep -q '^OBSIDIAN_LOCAL_REST_MCP_TOKEN=' "$ENV_FILE" 2>/dev/null; then
-    echo "OBSIDIAN_LOCAL_REST_MCP_TOKEN=$API_KEY" >> "$ENV_FILE"
-    log_ok "added OBSIDIAN_LOCAL_REST_MCP_TOKEN to ~/.env"
-else
-    log_skip "OBSIDIAN_LOCAL_REST_MCP_TOKEN already in ~/.env"
-fi
+# Ensure OBSIDIAN_LOCAL_REST_MCP_TOKEN is in the env file — the plugin
+# data.json key is the authoritative value for it.
+envfile_ensure OBSIDIAN_LOCAL_REST_MCP_TOKEN \
+    "OBSIDIAN_LOCAL_REST_MCP_TOKEN unavailable — re-apply once the plugin data.json has an apiKey" \
+    "$API_KEY"
 
 if [[ ! -d "$HOME/.codex" ]]; then
     log_skip "codex (~/.codex not found)"
