@@ -148,4 +148,8 @@ _Avoid_: client, IDE
 
 **skills store**:
 `~/.agents/skills` — the skills directory every harness reads, so one install serves them all.
-_Avoid_: universal store, shared skills dir
+_Avoid_: universal store, shared skills dir, agent-skills clone
+
+**agent-skills clone**:
+The git clone of the agent-skills repo at `~/.agent-skills` — `run_after_30` syncs it to `origin/main` on every apply, and `skillctl link` links its skills into each harness.
+_Avoid_: skills store

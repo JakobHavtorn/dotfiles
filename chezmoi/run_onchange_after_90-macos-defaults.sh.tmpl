@@ -26,7 +26,7 @@ fi
 # matches, the key counts as set and stays quiet — a TCC/App-Management-
 # locked plist (seen on a managed MacBook) stops nagging once the value is
 # right. Failed keys do not auto-retry (chezmoi records the successful run),
-# but dump.sh observes every key weekly, so a never-landing key stays
+# but dump.sh observes every key daily, so a never-landing key stays
 # visible in macos-defaults.txt until fixed by hand.
 _failed=0
 while IFS='|' read -r domain key value; do
@@ -57,7 +57,7 @@ killall Dock 2>/dev/null || true
 killall Finder 2>/dev/null || true
 
 if [[ "$_failed" -eq 1 ]]; then
-    log_err "some defaults failed — see warnings above; dump.sh reports the drift weekly until fixed"
+    log_err "some defaults failed — see warnings above; dump.sh reports the drift daily until fixed"
 else
     log_ok "macOS defaults set"
 fi
