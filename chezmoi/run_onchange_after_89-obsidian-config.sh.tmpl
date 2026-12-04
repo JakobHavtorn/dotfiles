@@ -1,37 +1,41 @@
 #!/usr/bin/env bash
+{{- /* One render-time walk of the manifest tree drives both the trigger
+      fact and the install list: every captured file's relative path
+      enters $rels, and its content hash enters $tree. Excluded on
+      purpose, by name — dump.sh captures none of them: workspace.json
+      (volatile workspace state), main.js and styles.css (plugin
+      binaries; Obsidian downloads them when a plugin is installed). */ -}}
+{{- $excluded := list "workspace.json" "main.js" "styles.css" -}}
+{{- $manifestDir := printf "%s/manifests/obsidian" .chezmoi.sourceDir -}}
+{{- $rels := list -}}
+{{- $tree := "" -}}
+{{- range $f := glob (printf "%s/**" $manifestDir) -}}
+{{-   if and (not (stat $f).isDir) (not (has (base $f) $excluded)) -}}
+{{-     $rel := trimPrefix (printf "%s/" $manifestDir) $f -}}
+{{-     $rels = append $rels $rel -}}
+{{-     $tree = printf "%s%s %s\n" $tree $rel (include (printf "manifests/obsidian/%s" $rel) | sha256sum) -}}
+{{-   end -}}
+{{- end }}
 # run_onchange_after_89-obsidian-config.sh.tmpl
 #
 # Copies Obsidian vault config from manifests/obsidian/ into the live vault's
-# .obsidian/ directory. Excludes workspace state and binary plugin files.
-# The manifest is dumped by scripts/dump.sh and curated via PR review.
+# .obsidian/ directory. The manifest is dumped by scripts/dump.sh and
+# curated via PR review.
 #
 # Only runs on macOS (Obsidian is not on Linux). Skips in CI.
 #
-# Manifest hash (triggers re-run when config files change):
-# app.json hash: {{ include "manifests/obsidian/app.json" | sha256sum }}
-# community-plugins.json hash: {{ include "manifests/obsidian/community-plugins.json" | sha256sum }}
-# core-plugins.json hash: {{ include "manifests/obsidian/core-plugins.json" | sha256sum }}
-# core-plugins-migration.json hash: {{ include "manifests/obsidian/core-plugins-migration.json" | sha256sum }}
-# daily-notes.json hash: {{ include "manifests/obsidian/daily-notes.json" | sha256sum }}
-# graph.json hash: {{ include "manifests/obsidian/graph.json" | sha256sum }}
-# hotkeys.json hash: {{ include "manifests/obsidian/hotkeys.json" | sha256sum }}
-# templates.json hash: {{ include "manifests/obsidian/templates.json" | sha256sum }}
-# types.json hash: {{ include "manifests/obsidian/types.json" | sha256sum }}
-# workspaces.json hash: {{ include "manifests/obsidian/workspaces.json" | sha256sum }}
-# zk-prefixer.json hash: {{ include "manifests/obsidian/zk-prefixer.json" | sha256sum }}
-# plugins/dataview/manifest.json hash: {{ include "manifests/obsidian/plugins/dataview/manifest.json" | sha256sum }}
-# plugins/number-headings-obsidian/data.json hash: {{ include "manifests/obsidian/plugins/number-headings-obsidian/data.json" | sha256sum }}
-# plugins/number-headings-obsidian/manifest.json hash: {{ include "manifests/obsidian/plugins/number-headings-obsidian/manifest.json" | sha256sum }}
-# plugins/obsidian-citation-plugin/data.json hash: {{ include "manifests/obsidian/plugins/obsidian-citation-plugin/data.json" | sha256sum }}
-# plugins/obsidian-citation-plugin/manifest.json hash: {{ include "manifests/obsidian/plugins/obsidian-citation-plugin/manifest.json" | sha256sum }}
-# plugins/obsidian-dynamic-toc/manifest.json hash: {{ include "manifests/obsidian/plugins/obsidian-dynamic-toc/manifest.json" | sha256sum }}
-# plugins/obsidian-tasks-plugin/manifest.json hash: {{ include "manifests/obsidian/plugins/obsidian-tasks-plugin/manifest.json" | sha256sum }}
-# plugins/quick-latex/data.json hash: {{ include "manifests/obsidian/plugins/quick-latex/data.json" | sha256sum }}
-# plugins/quick-latex/manifest.json hash: {{ include "manifests/obsidian/plugins/quick-latex/manifest.json" | sha256sum }}
-# plugins/table-editor-obsidian/data.json hash: {{ include "manifests/obsidian/plugins/table-editor-obsidian/data.json" | sha256sum }}
-# plugins/table-editor-obsidian/manifest.json hash: {{ include "manifests/obsidian/plugins/table-editor-obsidian/manifest.json" | sha256sum }}
-# plugins/templater-obsidian/data.json hash: {{ include "manifests/obsidian/plugins/templater-obsidian/data.json" | sha256sum }}
-# plugins/templater-obsidian/manifest.json hash: {{ include "manifests/obsidian/plugins/templater-obsidian/manifest.json" | sha256sum }}
+# The manifest tree defines itself: the walk above derives both the install
+# list and the tree fact from manifests/obsidian/, so whatever the dump
+# captures re-fires this layer and installs. No file list is maintained
+# here — the dump side's fixed list stays in dump.sh, where it is a
+# capture filter. Policy exclusions, by name (dump.sh captures none of
+# them):
+#   workspace.json — volatile workspace state, rewritten every session
+#   main.js, styles.css — plugin binaries; Obsidian downloads them when
+#     the plugin is installed
+#
+# manifest tree fact — flips when any captured file changes (content or set):
+#   {{ len $rels }} files, sha256 {{ sha256sum $tree }}
 set -euo pipefail
 source "{{ .chezmoi.sourceDir }}/shared/log.sh"
 source "{{ .chezmoi.sourceDir }}/shared/env.sh"
@@ -67,36 +71,27 @@ fi
 
 log_section "obsidian config"
 
-# ── Copy top-level config files ──────────────────────────────────────────────
+# ── Copy the captured config ──────────────────────────────────────────────────
+# One list, rendered from the same walk as the tree fact: top-level vault
+# configs and per-plugin config files in one pass. workspace.json and
+# plugin binaries are not in it, by the policy in the header.
 
-configs=(
-    app.json community-plugins.json core-plugins.json core-plugins-migration.json
-    daily-notes.json graph.json hotkeys.json templates.json types.json
-    workspaces.json zk-prefixer.json
+manifest_files=(
+{{- range $rel := $rels }}
+    "{{ $rel }}"
+{{- end }}
 )
 
-for f in "${configs[@]}"; do
-    if [ -f "$SRC/$f" ]; then
-        cp "$SRC/$f" "$OBS_DIR/$f" 2>&1 | log_tee
-        log_ok "copied $f"
-    fi
-done
+if [ "${#manifest_files[@]}" -eq 0 ]; then
+    log_skip "obsidian config (manifest tree has no files)"
+    exit 0
+fi
 
-# ── Copy plugin manifests + data.json ────────────────────────────────────────
-# Creates plugin dirs if needed. Does NOT copy main.js or styles.css —
-# those are downloaded by Obsidian when installing plugins. If a plugin
-# in the manifest isn't installed, Obsidian will show it as disabled
-# until the user installs it from the community plugin browser.
-
-for d in "$SRC/plugins/"*/; do
-    plugin=$(basename "$d")
-    mkdir -p "$OBS_DIR/plugins/$plugin"
-    for pf in manifest.json data.json; do
-        if [ -f "$d/$pf" ]; then
-            cp "$d/$pf" "$OBS_DIR/plugins/$plugin/$pf" 2>&1 | log_tee
-            log_ok "copied plugins/$plugin/$pf"
-        fi
-    done
+for rel in "${manifest_files[@]}"; do
+    target="$OBS_DIR/$rel"
+    mkdir -p "$(dirname "$target")"
+    cp "$SRC/$rel" "$target" 2>&1 | log_tee
+    log_ok "copied $rel"
 done
 
 log_info "note: plugin binaries (main.js, styles.css) are not managed —"
