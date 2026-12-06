@@ -22,6 +22,10 @@ _Avoid_: declaration, lockfile
 The daily capture of machine state into manifests, run by launchd (`scripts/dump.sh`).
 _Avoid_: backup, export
 
+**dump branch**:
+The dated `chore/dump-YYYY-MM-DD` branch dump.sh commits the daily capture to; main of the chezmoi source clone never carries dump state, so `chezmoi update`'s pull can never collide with a capture.
+_Avoid_: dump PR branch, capture branch
+
 **curation gate**:
 PR review — the only place a manifest change is accepted. `dump.sh` regenerates; review decides.
 _Avoid_: review gate, approval step
