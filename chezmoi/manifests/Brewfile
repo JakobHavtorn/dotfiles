@@ -1,102 +1,125 @@
-# Brewfile — hand-curated. Updated by dump.sh + PR review.
-
-# Taps
 tap "anomalyco/tap"
 tap "azure/kubelogin", "https://github.com/Azure/homebrew-kubelogin", trusted: true
+tap "can1357/tap", trusted: true
 tap "derailed/k9s"
 tap "nklmilojevic/sofka"
 tap "plannotator/tap", trusted: true
-tap "can1357/tap", trusted: true
-
-# Shells & terminal
-brew "fish"
-brew "tmux"
-
-# Languages & runtimes
-brew "go"
-brew "node"
-brew "uv"               # Python package/project manager; uv owns interpreter versions
-brew "poetry"            # Python dependency management
-brew "bun"             # JS runtime; required for omp plugin install (AFT, future Pi plugins)
-# Build tools
-brew "cmake"
-brew "make"
-brew "coreutils"
-brew "gcc"
-brew "boost"
-brew "protobuf"
-
-# Dev tools
-brew "git"
-brew "gh"
-brew "chezmoi"
-brew "shellcheck"
-brew "shfmt"
-brew "pre-commit"
-brew "duti"             # set default apps for file types (VS Code bindings)
-brew "tree"
-brew "wget"
-brew "yq"
-brew "jq"               # direct dep of run_onchange_after_22 (pi default model)
-brew "ripgrep"          # rg; asserted by clean-install CI, linux remote-tools parity
-brew "pandoc"
-brew "parallel"
-brew "magic-wormhole"
-brew "claude-squad"
-brew "herdr"
-brew "tuicr"             # code review TUI with vim keybindings
-brew "plannotator/tap/plannotator-tui"
-
-# Python tooling
-brew "pipx"
-
-# Kubernetes & cloud
+# GitOps Continuous Delivery for Kubernetes
 brew "argocd"
+# Official Amazon AWS command-line interface
 brew "awscli"
-brew "helm"
-brew "kubectx"
-brew "azure/kubelogin/kubelogin"  # via azure/kubelogin tap
-brew "derailed/k9s/k9s", trusted: true
-
-# Audio/media
+# Collection of portable C++ source libraries
+brew "boost"
+# Incredibly fast JavaScript runtime, bundler, test runner, and package manager
+brew "bun"
+# Manage your dotfiles across multiple diverse machines, securely
+brew "chezmoi"
+# Manage multiple AI agents like Claude Code, Aider and Codex in your terminal
+brew "claude-squad"
+# Cross-platform make
+brew "cmake"
+# GNU File, Shell, and Text utilities
+brew "coreutils"
+# Select default apps for documents and URL schemes on macOS
+brew "duti"
+# Play, record, convert, and stream select audio and video codecs
 brew "ffmpeg"
-brew "sox"
-brew "openfst"
-
-# Monitoring
-brew "htop"
+# User-friendly command-line shell for UNIX-like operating systems
+brew "fish"
+# GNU compiler collection
+brew "gcc"
+# GitHub command-line tool
+brew "gh"
+# Distributed revision control system
+brew "git"
+# Git extension for versioning large files
+brew "git-lfs"
+# Alternative to top/htop
 brew "glances"
-
-# OpenCode
-brew "anomalyco/tap/opencode-v2", trusted: true
-brew "can1357/tap/omp"
-
-# SOFKA (k9s alternative)
-brew "nklmilojevic/sofka/sofka", trusted: true
-
-# Proxy
+# Open source programming language to build simple/reliable/efficient software
+brew "go"
+# Kubernetes package manager
+brew "helm"
+# Agent multiplexer that lives in your terminal
+brew "herdr"
+# Improved top (interactive process viewer)
+brew "htop"
+# Lightweight and flexible command-line JSON processor
+brew "jq"
+# Tool that can switch between kubectl contexts easily and create aliases
+brew "kubectx"
+# Securely transfers data between computers
+brew "magic-wormhole"
+# Utility for directing compilation
+brew "make"
+# Open-source, cross-platform JavaScript runtime environment
+brew "node"
+# Open-source, cross-platform JavaScript runtime environment
+brew "node@24"
+# Library for weighted finite-state transducers
+brew "openfst"
+# Swiss-army knife of markup format conversion
+brew "pandoc"
+# Shell command parallelization utility
+brew "parallel"
+# Execute binaries from Python packages in isolated environments
+brew "pipx"
+# Python package management tool
+brew "poetry"
+# Framework for managing multi-language pre-commit hooks
+brew "pre-commit"
+# Protocol buffers (Google's data interchange format)
+brew "protobuf"
+# Search tool like grep and The Silver Searcher
+brew "ripgrep"
+# CLI proxy to minimize LLM token consumption
 brew "rtk"
-
-# Fonts
-cask "font-fira-code-nerd-font"
-cask "font-ubuntu-mono-derivative-powerline"
-
-# CLI via cask (migrated from homebrew-core formula)
+# Static analysis and lint tool, for (ba)sh scripts
+brew "shellcheck"
+# Autoformat shell script source code
+brew "shfmt"
+# SOund eXchange: universal sound sample translator
+brew "sox"
+# Terminal multiplexer
+brew "tmux"
+# Display directories as trees (with optional color/HTML output)
+brew "tree"
+# Code review TUI with vim keybindings
+brew "tuicr"
+# Extremely fast Python package installer and resolver, written in Rust
+brew "uv"
+# Internet file retriever
+brew "wget"
+# Process YAML, JSON, XML, CSV and properties documents from the CLI
+brew "yq"
+# OpenCode V2 - the AI coding agent for the terminal
+brew "anomalyco/tap/opencode-v2", trusted: true
+# A Kubernetes credential (exec) plugin implementing azure authentication
+brew "azure/kubelogin/kubelogin", trusted: true
+# Coding agent with the IDE wired in
+brew "can1357/tap/omp", trusted: true
+# Kubernetes CLI To Manage Your Clusters In Style!
+brew "derailed/k9s/k9s", trusted: true
+# Kubernetes TUI, reimagined in Rust
+brew "nklmilojevic/sofka/sofka", trusted: true
+# Annotate Markdown in the terminal and send the review to your agent
+brew "plannotator/tap/plannotator-tui", trusted: true
+# Microsoft Azure CLI 2.0
 cask "azure-cli"
-
-# GUI applications. appdir: non-admin accounts cannot write /Applications,
-# so casks install to ~/Applications there; identical on admin machines.
-# brew bundle dump strips args — re-add them during dump-PR review.
-# Each appdir cask needs a probe entry in run_after_98-layer-defers.sh.tmpl
-# (cask token -> .app bundle name); the 98 template render-enforces parity.
-cask "slack",          args: { appdir: "~/Applications" }
-cask "obsidian",       args: { appdir: "~/Applications" }
-cask "zotero",         args: { appdir: "~/Applications" }
+# Fira Code patched with Nerd Fonts developer icons
+cask "font-fira-code-nerd-font"
+# Ubuntu Mono with Powerline status line symbols
+cask "font-ubuntu-mono-derivative-powerline"
+# Open-source desktop AI agent
 cask "hermes-desktop", args: { appdir: "~/Applications" }
-
-# VS Code extensions
-vscode "anthropic.claude-code"
+# Knowledge base that works on top of a local folder of plain text Markdown files
+cask "obsidian", args: { appdir: "~/Applications" }
+# Team communication and collaboration software
+cask "slack", args: { appdir: "~/Applications" }
+# Collect, organise, cite, and share research sources
+cask "zotero", args: { appdir: "~/Applications" }
 vscode "anseki.vscode-color"
+vscode "anthropic.claude-code"
 vscode "azemoh.one-monokai"
 vscode "bierner.markdown-mermaid"
 vscode "bpruitt-goddard.mermaid-markdown-syntax-highlighting"
@@ -149,6 +172,7 @@ vscode "ms-vscode-remote.remote-ssh"
 vscode "ms-vscode-remote.remote-ssh-edit"
 vscode "ms-vscode-remote.remote-wsl"
 vscode "ms-vscode-remote.vscode-remote-extensionpack"
+vscode "ms-vscode.azure-repos"
 vscode "ms-vscode.cmake-tools"
 vscode "ms-vscode.cpp-devtools"
 vscode "ms-vscode.cpptools"
@@ -177,20 +201,17 @@ vscode "tomoki1207.pdf"
 vscode "viktorqvarfordt.vscode-pitch-black-theme"
 vscode "yzhang.markdown-all-in-one"
 vscode "zhuangtongfa.material-theme"
-
-# Go tools
 go "golang.org/x/tools/cmd/deadcode"
 go "github.com/golangci/golangci-lint/v2/cmd/golangci-lint"
 go "golang.org/x/tools/gopls"
 go "google.golang.org/protobuf/cmd/protoc-gen-go"
 go "google.golang.org/grpc/cmd/protoc-gen-go-grpc"
 go "honnef.co/go/tools/cmd/staticcheck"
-
-# npm globals
 npm "@anthropic-ai/claude-code"
-npm "@openai/codex"
 npm "@earendil-works/pi-coding-agent"
+npm "@openai/codex"
 npm "@openchamber/web"
 npm "corepack"
-npm "skills-ref"
+npm "fern-api"
 npm "katex"
+npm "skills-ref"
