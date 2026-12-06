@@ -2,7 +2,8 @@
 # mcp.sh — shared helpers for the MCP registrar scripts
 # (run_onchange_after_86-*-mcp.sh.tmpl). Source from other scripts:
 #   source "{{ .chezmoi.sourceDir }}/shared/mcp.sh"
-# Requires the caller to source shared/log.sh first (log_* calls below).
+# Requires the caller to source shared/log.sh and shared/envfile.sh
+# first (log_* and envfile_ensure below).
 #
 # The server list in .chezmoidata.yaml is the one origin; these helpers
 # hold the format knowledge that is not per-harness: bearer-token
@@ -54,16 +55,13 @@ mcp_bearer_resolve() {
 }
 
 # mcp_env_ensure <env_file> <name> <value>
-#   Idempotent ~/.env line: append NAME=value when missing. Never
-#   overwrites an existing line — a value rotated by hand wins.
+#   Thin adapter: the ensure-var operation lives in envfile.sh — one
+#   operation, one source priority, one contract test (ci-local
+#   section 7). The value arrives resolved by mcp_bearer_resolve, so
+#   it is the authoritative call-site value; a present line always
+#   wins (a hand-rotated value stays).
 mcp_env_ensure() {
-    local _file="$1" _name="$2" _value="$3"
-    if grep -q "^${_name}=" "$_file" 2>/dev/null; then
-        log_skip "$_name already in ${_file}"
-        return 0
-    fi
-    printf '%s=%s\n' "$_name" "$_value" >> "$_file"
-    log_ok "added $_name to ${_file}"
+    envfile_ensure --in "$1" "$2" "token value missing" "$3"
 }
 
 # mcp_codex_remove <config> <server>

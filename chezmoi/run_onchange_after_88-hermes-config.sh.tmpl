@@ -13,7 +13,9 @@
 #
 # Dependencies:
 # - hermes CLI in PATH (installed by user, not chezmoi)
-# - CORTI_BEARER in shell env or ~/.hermes/.env
+# - CORTI_BEARER in shell env or the env file (injected into a
+#   Hermes .env by envfile_ensure; the bearer fact re-triggers this
+#   layer once the secret lands)
 #
 # Hashes that trigger re-run when model definitions change:
 # chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
@@ -24,6 +26,7 @@ source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 # presence fact — flips this script's content hash when the precondition
 # changes, so a guard-skip never permanently silences this layer:
 #   {{ includeTemplate "presence-fact" (dict "label" "hermes" "tool" "hermes") }}
+#   bearer: {{ output "sh" "-c" "test -f $HOME/.env && grep -q ^CORTI_BEARER= $HOME/.env && echo present || echo absent" | trim }}
 # ── Guards ──────────────────────────────────────────────────────────────────
 
 if is_ci; then
@@ -65,7 +68,7 @@ else
     fi
 fi
 
-# ── .env: ensure CORTI_BEARER ────────────────────────────────────────────────
+# ── .env: ensure CORTI_BEARER — endpoint {{ .coding_agents.corti.base_url }} ──
 
 # Hermes is a GUI app — it reads .env files, not shell env vars.
 # Prefer the profile-specific .env; fall back to the default profile .env.
@@ -74,61 +77,36 @@ if [[ ! -f "$ENV_TARGET" ]]; then
     ENV_TARGET="$HERMES_ENV"
 fi
 
-if [[ -n "${CORTI_BEARER:-}" ]] && ! grep -q '^CORTI_BEARER=' "$ENV_TARGET" 2>/dev/null; then
-    cat >> "$ENV_TARGET" <<EOF
-
-# =============================================================================
-# LLM PROVIDER (Corti)
-# =============================================================================
-# OpenAI-compatible endpoint at {{ .coding_agents.corti.base_url }}
-CORTI_BEARER="$CORTI_BEARER"
-EOF
-    log_ok "added CORTI_BEARER to $ENV_TARGET"
-elif grep -q '^CORTI_BEARER=' "$ENV_TARGET" 2>/dev/null; then
+# The default profile .env is an alternate bearer home: when the
+# target and the shell env both lack the bearer, presence there
+# counts as done (Hermes reads it too). The target-presence skip
+# comes first so its message stays the target one.
+if grep -q '^CORTI_BEARER=' "$ENV_TARGET" 2>/dev/null; then
     log_skip "CORTI_BEARER already in $ENV_TARGET"
-elif grep -q '^CORTI_BEARER=' "$HERMES_ENV" 2>/dev/null; then
+elif [[ -z "${CORTI_BEARER:-}" ]] && grep -q '^CORTI_BEARER=' "$HERMES_ENV" 2>/dev/null; then
     log_skip "CORTI_BEARER in default .env"
 else
-    log_warn "CORTI_BEARER not in shell env or any .env — Hermes won't authenticate"
+    envfile_ensure --in "$ENV_TARGET" CORTI_BEARER \
+        "CORTI_BEARER not in shell env or ~/.env — Hermes won't authenticate"
 fi
 
 # ── .env: ensure SLACK_CLIENT_ID / SLACK_CLIENT_SECRET ────────────────────────
 
-# Slack MCP is DCR-less — needs a pre-registered OAuth app. Credentials live
-# in ~/.env (config.fish loads them into new shells); Hermes reads .env
-# directly. Same pattern as CORTI_BEARER: pull from shell, write to profile
-# .env if missing.
+# Slack MCP is DCR-less — needs a pre-registered OAuth app. The
+# credentials live in the env file (config.fish loads them into new
+# shells); Hermes reads the profile .env directly.
 for slack_var in SLACK_CLIENT_ID SLACK_CLIENT_SECRET; do
-    env_val="${!slack_var:-}"
-    if [[ -n "$env_val" ]] && ! grep -q "^${slack_var}=" "$ENV_TARGET" 2>/dev/null; then
-        echo "${slack_var}=${env_val}" >> "$ENV_TARGET"
-        log_ok "added ${slack_var} to $ENV_TARGET"
-    elif grep -q "^${slack_var}=" "$ENV_TARGET" 2>/dev/null; then
-        log_skip "${slack_var} already in $ENV_TARGET"
-    else
-        log_warn "${slack_var} not in shell env or .env — Slack MCP won't authenticate"
-    fi
+    envfile_ensure --in "$ENV_TARGET" "$slack_var" \
+        "${slack_var} not in shell env or ~/.env — Slack MCP won't authenticate"
 done
 
 # ── .env: ensure OBSIDIAN_LOCAL_REST_MCP_TOKEN ────────────────────────────────
 
-# Obsidian Local REST API MCP needs a bearer token. It's written to ~/.env by
-# run_onchange_after_86-obsidian-mcp.sh.tmpl. Hermes reads profile .env, not
-# shell env — same injection pattern as CORTI_BEARER and Slack vars.
-obs_var="OBSIDIAN_LOCAL_REST_MCP_TOKEN"
-# Try shell env first, then ~/.env (where the 86 script writes it)
-env_val="${!obs_var:-}"
-if [[ -z "$env_val" ]] && [[ -f "$HOME/.env" ]]; then
-    env_val=$(grep "^${obs_var}=" "$HOME/.env" 2>/dev/null | head -1 | cut -d= -f2-)
-fi
-if [[ -n "$env_val" ]] && ! grep -q "^${obs_var}=" "$ENV_TARGET" 2>/dev/null; then
-    echo "${obs_var}=${env_val}" >> "$ENV_TARGET"
-    log_ok "added ${obs_var} to $ENV_TARGET"
-elif grep -q "^${obs_var}=" "$ENV_TARGET" 2>/dev/null; then
-    log_skip "${obs_var} already in $ENV_TARGET"
-else
-    log_warn "${obs_var} not in shell env or ~/.env — Obsidian MCP won't authenticate"
-fi
+# Obsidian Local REST API MCP needs a bearer token; Hermes reads the
+# profile .env, not shell env. The env file is a canonical source for
+# the value — no knowledge of the writer needed.
+envfile_ensure --in "$ENV_TARGET" OBSIDIAN_LOCAL_REST_MCP_TOKEN \
+    "OBSIDIAN_LOCAL_REST_MCP_TOKEN not in shell env or ~/.env — Obsidian MCP won't authenticate"
 
 # ── Make corti the sticky default profile ────────────────────────────────────
 
