@@ -537,14 +537,75 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Summary
+# 8. Shared-function sourcing contract (rendered run scripts)
 # ---------------------------------------------------------------------------
-if [[ $_fail -eq 0 ]]; then
-    log_ok "all checks passed"
-    exit 0
+# A run script that calls a shared/ function must source the file that
+# defines it — and a sourced file's own calls bind the script too (mcp.sh
+# calls envfile_ensure, so a script sourcing only mcp.sh still needs
+# envfile.sh). Rendering catches what CI cannot execute: guarded layers
+# never run in clean-install, so an undefined-function bug ships to the
+# first real machine otherwise (the 88-hermes envfile_ensure breakage).
+# Scope: chezmoi run scripts. scripts/*.sh are dev-run and shellchecked.
+log_info "checking shared-function sourcing in run scripts..."
+if command -v chezmoi >/dev/null 2>&1; then
+    _sc_config="$(mktemp)"
+    _sc_cleanup() { rm -f "$_sc_config"; }
+    trap '_sc_cleanup' EXIT
+    printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" > "$_sc_config"
+
+    # Definition map: one "<function> <file>" line per shared function.
+    _sc_defs=""
+    for _sc_f in chezmoi/shared/*.sh; do
+        while IFS= read -r _sc_fn; do
+            _sc_defs+="$_sc_fn $_sc_f"$'\n'
+        done < <(grep -oE '^[a-zA-Z_][a-zA-Z0-9_]*\(\)' "$_sc_f" | tr -d '()')
+    done
+
+    _sc_nfail=0
+    while IFS= read -r _sc_tmpl; do
+        _sc_rendered="$(mktemp)"
+        if ! chezmoi execute-template --config "$_sc_config" --config-format toml \
+            < "$_sc_tmpl" > "$_sc_rendered" 2>/dev/null; then
+            log_err "cannot render: $_sc_tmpl"
+            _sc_nfail=1
+            rm -f "$_sc_rendered"
+            continue
+        fi
+        # Full-line comments stripped — a mention in a comment is not a call.
+        _sc_code="$(grep -v '^[[:space:]]*#' "$_sc_rendered")"
+        rm -f "$_sc_rendered"
+        # Sourced files contribute their code: their calls bind the script.
+        _sc_sourced=""
+        _sc_eff="$_sc_code"
+        for _sc_f in chezmoi/shared/*.sh; do
+            if grep -q "shared/$(basename "$_sc_f")" <<<"$_sc_code"; then
+                _sc_sourced+="$(basename "$_sc_f")"$'\n'
+                _sc_eff+="$(grep -v '^[[:space:]]*#' "$_sc_f")"$'\n'
+            fi
+        done
+        while IFS= read -r _sc_pair; do
+            [[ -n "$_sc_pair" ]] || continue
+            _sc_fn="${_sc_pair%% *}"
+            _sc_f="$(basename "${_sc_pair#* }")"
+            grep -qw "$_sc_fn" <<<"$_sc_eff" || continue
+            grep -qx "$_sc_f" <<<"$_sc_sourced" && continue
+            log_err "$(basename "$_sc_tmpl") calls $_sc_fn without sourcing shared/$_sc_f"
+            _sc_nfail=1
+        done <<<"$_sc_defs"
+    done < <(find chezmoi -maxdepth 1 -name 'run_*.sh.tmpl' | sort)
+
+    if [[ $_sc_nfail -eq 0 ]]; then
+        log_ok "run scripts source every shared function they call"
+    else
+        _fail=1
+    fi
+
+    _sc_cleanup
+    trap - EXIT
+    unset _sc_config _sc_cleanup _sc_defs _sc_nfail _sc_tmpl _sc_rendered \
+        _sc_code _sc_eff _sc_sourced _sc_fn _sc_f _sc_pair
 else
-    log_err "some checks failed"
-    exit 1
+    log_warn "chezmoi not found — skipping sourcing contract"
 fi
 
 # ---------------------------------------------------------------------------
