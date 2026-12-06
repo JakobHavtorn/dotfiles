@@ -1,0 +1,103 @@
+// Session title generation extension for pi.
+//
+// Adapter for the shared title-gen core — the core renders from
+// .chezmoitemplates/title-gen-core; this file is the self-contained
+// runtime extension. The `input` event fires before Pi's built-in
+// auto-title; pi.setSessionName(title) sets the title when the core
+// returns one.
+//
+// Model config: pi's models.json at runtime (written by
+// `corti models init`) — the corti provider's first non-reasoning
+// model; the core's baked-in defaults are the fallback.
+//
+// Node runtime — no Bun APIs; use node:fs/promises and fetch.
+//
+// Install path (chezmoi-managed):
+//   dot_pi/agent/extensions/title-gen.ts
+//     → ~/.pi/agent/extensions/title-gen.ts   (auto-discovered, all projects)
+
+import { readFile } from "node:fs/promises";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+{{ includeTemplate "title-gen-core" (dict
+     "spec_paths" (list ".pi/agent/agents/title.md")
+     "models" .coding_agents.corti.models
+     "default_base_url" .coding_agents.corti.base_url
+) }}
+
+const MODELS_JSON_PATHS = [
+  `${process.env.HOME}/.pi/agent/models.json`,
+  ...(process.env.PI_MODELS_JSON ? [process.env.PI_MODELS_JSON] : []),
+];
+
+interface ProviderConfig {
+  baseUrl: string;
+  apiKeyEnv: string;
+  modelId: string;
+}
+
+// Read the corti provider from models.json (written by `corti models
+// init`).  Picks the first non-reasoning model — reasoning models spend
+// the token budget on chain-of-thought, leaving none for the title.
+async function readProviderConfig(): Promise<ProviderConfig | null> {
+  const raw = await readFirstText(MODELS_JSON_PATHS);
+  if (!raw) return null;
+
+  let data: any;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  const provider = data?.providers?.corti;
+  if (!provider?.baseUrl || !provider?.apiKey) return null;
+
+  const models: any[] = Array.isArray(provider.models) ? provider.models : [];
+  const firstNonReasoning = models.find((m) => m && m.reasoning === false && m.id);
+  return {
+    baseUrl: String(provider.baseUrl).replace(/\/+$/, ""),
+    apiKeyEnv: provider.apiKey.replace(/^\$/, ""), // "$CORTI_BEARER" → "CORTI_BEARER"
+    modelId: firstNonReasoning?.id ?? FALLBACK_MODEL,
+  };
+}
+
+export default function titleGenExtension(pi: ExtensionAPI) {
+  let titled = false;
+
+  pi.on("input", (event, ctx) => {
+    if (titled || !event.text || event.text.startsWith("/")) return;
+    titled = true;
+
+    // Fire-and-forget: setSessionName overrides the auto title when
+    // the API call completes.
+    generateTitle(pi, event.text, ctx.cwd).catch((e) => {
+      console.error(`title-gen: API call failed: ${e}`);
+    });
+  });
+}
+
+async function generateTitle(
+  pi: ExtensionAPI,
+  userMessage: string,
+  _cwd: string,
+): Promise<void> {
+  const spec = await readSpec();
+  if (!spec) {
+    console.error("title-gen: title.md not found");
+    return;
+  }
+
+  const config = await readProviderConfig();
+  const title = await requestTitle({
+    spec,
+    userMessage,
+    baseUrl: config?.baseUrl ?? DEFAULT_BASE_URL,
+    apiKeyEnv: config?.apiKeyEnv ?? DEFAULT_API_KEY_ENV,
+    model: config?.modelId ?? FALLBACK_MODEL,
+    log: (msg) => console.error(`title-gen: ${msg}`),
+  });
+  if (title) {
+    await pi.setSessionName(title);
+  }
+}

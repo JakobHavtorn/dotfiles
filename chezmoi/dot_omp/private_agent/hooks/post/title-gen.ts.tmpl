@@ -1,0 +1,106 @@
+// Session title generation hook for omp.
+//
+// Adapter for the shared title-gen core — the core renders from
+// .chezmoitemplates/title-gen-core; this file is the self-contained
+// runtime hook. The `input` event fires before omp's built-in
+// auto-title; pi.setSessionName(title, "user") sets the title when
+// the core returns one.
+//
+// Model config: omp's models.yml at runtime — the first provider's
+// first non-reasoning model; the core's baked-in defaults are the
+// fallback.
+//
+// Bun runtime — the core uses node:fs/promises and fetch, both of
+// which Bun implements, so it loads unchanged.
+//
+// Install path (chezmoi-managed):
+//   dot_omp/private_agent/hooks/post/title-gen.ts
+//     → ~/.omp/agent/hooks/post/title-gen.ts   (user scope, all projects)
+
+import { readFile } from "node:fs/promises";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+
+{{ includeTemplate "title-gen-core" (dict
+     "spec_paths" (list ".omp/agent/agents/title.md")
+     "models" .coding_agents.corti.models
+     "default_base_url" .coding_agents.corti.base_url
+) }}
+
+const MODELS_YML_PATHS = [
+  `${process.env.HOME}/.omp/agent/models.yml`,
+  ...(process.env.OMP_MODELS_YML ? [process.env.OMP_MODELS_YML] : []),
+];
+
+interface ProviderConfig {
+  baseUrl: string;
+  apiKeyEnv: string;
+  modelId: string;
+}
+
+// Parse the first provider from models.yml. Simple regex on a known
+// hand-maintained format.
+async function readProviderConfig(): Promise<ProviderConfig | null> {
+  const yml = await readFirstText(MODELS_YML_PATHS);
+  if (!yml) return null;
+
+  const baseUrlMatch = yml.match(/baseUrl:\s*(\S+)/);
+  const apiKeyMatch = yml.match(/apiKey:\s*(\S+)/);
+  if (!baseUrlMatch || !apiKeyMatch) return null;
+
+  const baseUrl = baseUrlMatch[1].replace(/\/+$/, "");
+  const apiKeyEnv = apiKeyMatch[1];
+
+  // First non-reasoning model — reasoning models spend the token budget on
+  // chain-of-thought, leaving none for the title.
+  const modelBlocks = yml.split(/^\s*-\s*id:/m);
+  for (const block of modelBlocks.slice(1)) {
+    const idMatch = block.match(/^\s*["']([^"'\n]+)["']/);
+    const reasoningMatch = block.match(/reasoning:\s*(\w+)/);
+    if (idMatch && reasoningMatch?.[1] === "false") {
+      return { baseUrl, apiKeyEnv, modelId: idMatch[1].trim() };
+    }
+  }
+
+  const firstId = yml.match(/id:\s*["']([^"']+)["']/);
+  return firstId ? { baseUrl, apiKeyEnv, modelId: firstId[1] } : null;
+}
+
+export default function titleGenHook(pi: ExtensionAPI) {
+  let titled = false;
+
+  pi.on("input", (event, ctx) => {
+    if (titled || !event.text || event.text.startsWith("/")) return;
+    titled = true;
+
+    // Fire-and-forget: setSessionName("user") overrides the auto title when
+    // the API call completes.
+    generateTitle(pi, event.text, ctx.cwd).catch((e) => {
+      pi.logger?.debug?.(`title-gen: API call failed: ${e}`);
+    });
+  });
+}
+
+async function generateTitle(
+  pi: ExtensionAPI,
+  userMessage: string,
+  cwd: string,
+): Promise<void> {
+  const spec = await readSpec();
+  if (!spec) {
+    pi.logger?.debug?.("title-gen: title.md not found");
+    return;
+  }
+
+  const config = await readProviderConfig();
+  const title = await requestTitle({
+    spec,
+    userMessage,
+    baseUrl: config?.baseUrl ?? DEFAULT_BASE_URL,
+    apiKeyEnv: config?.apiKeyEnv ?? DEFAULT_API_KEY_ENV,
+    model: config?.modelId ?? FALLBACK_MODEL,
+    log: (msg) => pi.logger?.debug?.(`title-gen: ${msg}`),
+  });
+  if (title) {
+    await pi.setSessionName(title, "user");
+  }
+}
