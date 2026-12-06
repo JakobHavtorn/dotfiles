@@ -1,6 +1,16 @@
 # macOS defaults — observed values for keys in manifests/macos-defaults-keys.txt (dumped by scripts/dump.sh)
-NSGlobalDomain AppleShowAllExtensions = 1
 com.apple.dock autohide = 1
 com.apple.dock show-recents = 0
 com.apple.finder ShowPathbar = 1
 com.apple.finder ShowStatusBar = 1
+com.apple.universalaccess closeViewDesiredZoomFactor = 2.047523
+com.apple.universalaccess closeViewScrollWheelToggle = 1
+com.knollsoft.Rectangle alternateDefaultShortcuts = 1
+com.knollsoft.Rectangle hideMenubarIcon = 1
+com.knollsoft.Rectangle snapEdgeMarginBottom = 5
+com.knollsoft.Rectangle snapEdgeMarginLeft = 5
+com.knollsoft.Rectangle snapEdgeMarginRight = 5
+com.knollsoft.Rectangle snapEdgeMarginTop = 5
+com.knollsoft.Rectangle specifiedHeight = 1050
+com.knollsoft.Rectangle specifiedWidth = 1680
+NSGlobalDomain AppleShowAllExtensions = 1
