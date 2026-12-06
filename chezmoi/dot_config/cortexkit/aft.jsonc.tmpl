@@ -4,7 +4,7 @@
   // Switching backend/model/base_url triggers a full index rebuild.
   "semantic": {
     "backend": "openai_compatible",
-    "base_url": "https://ai.eu.corti.app/v1",
+    "base_url": "{{ .coding_agents.corti.base_url }}",
     "model": "corti-s1-embedding",
     "api_key_env": "CORTI_BEARER"
   }

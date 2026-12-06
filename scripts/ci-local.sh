@@ -10,9 +10,14 @@
 #   1. JSON template files parse as valid JSON
 #   2. Shellcheck on all .sh files (severity: warning, matching CI)
 #   3. set -euo pipefail present in all executable scripts
-#   4. Chezmoi templates render for both identities (work, personal)
+#   4. Chezmoi templates render for every identity case (work, personal,
+#      dual), with MCP parity: the three templated harness renders match
+#      the server list in .chezmoidata.yaml in both directions, and the
+#      registrar scripts register/remove exactly the marked servers
 #   5. Session-log read/write contract round-trip (log.sh)
-#   6. Env-file ensure-var contract round-trip (envfile.sh)
+#   6. MCP registrar contract round-trip (mcp.sh): Codex upsert
+#      idempotence, duplicate-table healing, bearer-token resolution
+#   7. Env-file ensure-var contract round-trip (envfile.sh)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
 # and have side effects unsuitable for a live machine.
@@ -81,7 +86,9 @@ _missing=0
 while IFS= read -r _f; do
     [[ -f "$_f" ]] || continue
     case "$_f" in
-        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/envfile.sh) continue ;;
+        # Sourced libraries: the caller sets -euo pipefail; a library
+        # must not enable errexit mid-source.
+        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/mcp.sh|*/shared/envfile.sh) continue ;;
     esac
     if ! grep -q 'set -euo pipefail' "$_f"; then
         log_err "missing 'set -euo pipefail': $_f"
@@ -138,15 +145,15 @@ if command -v chezmoi >/dev/null 2>&1; then
         fi
     done
 
-    # Identity scoping: an MCP server scoped to an identity renders only
-    # when that identity is in the machine's identity_set; dual renders
-    # both. Assert on the opencode render (synapse, handle, providers).
-    _scope_want() { # $1 pattern, $2 expected (1 present / 0 absent)
-        if [[ "$2" -eq 1 ]] && ! grep -qF "$1" <<<"$_render"; then
-            log_err "identity=$_case: expected $1 in opencode.jsonc"
+    # Identity scoping, non-MCP part: the providers block is work-only.
+    # MCP server scoping is asserted below by parity against the server
+    # list, which subsumes the old synapse/handle spot checks.
+    _providers_want() { # $1 expected (1 present / 0 absent)
+        if [[ "$1" -eq 1 ]] && ! grep -qF '"providers"' <<<"$_render"; then
+            log_err "identity=$_case: expected providers in opencode.jsonc"
             _scope_fail=1
-        elif [[ "$2" -eq 0 ]] && grep -qF "$1" <<<"$_render"; then
-            log_err "identity=$_case: did not expect $1 in opencode.jsonc"
+        elif [[ "$1" -eq 0 ]] && grep -qF '"providers"' <<<"$_render"; then
+            log_err "identity=$_case: did not expect providers in opencode.jsonc"
             _scope_fail=1
         fi
     }
@@ -155,19 +162,118 @@ if command -v chezmoi >/dev/null 2>&1; then
         _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < chezmoi/dot_config/opencode/opencode.jsonc.tmpl)"
         _scope_fail=0
         case "$_case" in
-            work)     _scope_want '"synapse"' 1; _scope_want '"handle"' 0; _scope_want '"providers"' 1 ;;
-            personal) _scope_want '"synapse"' 0; _scope_want '"handle"' 1; _scope_want '"providers"' 0 ;;
-            dual)     _scope_want '"synapse"' 1; _scope_want '"handle"' 1; _scope_want '"providers"' 1 ;;
+            work)     _providers_want 1 ;;
+            personal) _providers_want 0 ;;
+            dual)     _providers_want 1 ;;
         esac
         if [[ $_scope_fail -eq 0 ]]; then
-            log_ok "identity scoping (identity=$_case)"
+            log_ok "providers scoping (identity=$_case)"
         else
             _fail=1
         fi
     done
 
-    unset -f _identity_config _scope_want
-    unset _case _tmpl_fail _f _render _scope_fail
+    # MCP parity — the server list in .chezmoidata.yaml is the one
+    # origin. For every identity case, each templated harness render must
+    # be valid JSON and carry exactly the visible server set: a server in
+    # the data but missing from a render fails; a render carrying an
+    # unlisted server fails. Both directions, per identity case.
+    _mcp_expected_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}{{ $n }}
+{{ end }}{{ end }}'
+    _mcp_servers() { # $1: rendered config on stdin → sorted server names
+        python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+servers = d.get("mcpServers") or d.get("mcp", {}).get("servers", {})
+if servers:
+    print("\n".join(sorted(servers)))
+'
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _expected="$(printf '%s' "$_mcp_expected_tmpl" | chezmoi execute-template --config "$_chezmoi_config" --config-format toml || true)"
+        _parity_fail=0
+        for _f in \
+            chezmoi/dot_config/opencode/opencode.jsonc.tmpl \
+            chezmoi/dot_omp/private_agent/mcp.json.tmpl \
+            chezmoi/dot_pi/agent/mcp.json.tmpl; do
+            if ! _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f")"; then
+                log_err "MCP render failed: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            if ! _actual="$(printf '%s' "$_render" | _mcp_servers)"; then
+                log_err "MCP render is not valid JSON: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            if [[ "$_expected" != "$_actual" ]]; then
+                log_err "MCP parity broken: $_f (identity=$_case)"
+                log_err "  expected: [$_expected]"
+                log_err "  actual:   [$_actual]"
+                _parity_fail=1
+            fi
+        done
+        if [[ $_parity_fail -eq 0 ]]; then
+            log_ok "mcp parity, all three templated harnesses (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    # Registrar parity — every server whose registrar list names a harness
+    # appears in that harness's rendered registrar script with the right
+    # verb: register where its identity is active, remove elsewhere. A
+    # registration the data does not ask for fails too. Both directions,
+    # per identity case.
+    _reg_calls_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ $reg := dig "registrar" (list) $s }}{{ if has "@HARNESS@" $reg }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}register {{ $n }}
+{{ else }}remove {{ $n }}
+{{ end }}{{ end }}{{ end }}'
+    _reg_expected() { # $1 harness → sorted "verb name" lines from the data
+        printf '%s' "${_reg_calls_tmpl//@HARNESS@/$1}" \
+            | chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
+            | sort
+    }
+    _reg_calls() { # $1 harness, $2 rendered script → sorted "verb name" lines
+        case "$1" in
+            claude)
+                (grep -oE 'claude_(register_[a-z_]+|remove) "[a-z0-9_]+"' <<<"$2" || true) \
+                    | sed -E 's/^claude_register_[a-z_]+ "([a-z0-9_]+)"$/register \1/; s/^claude_remove "([a-z0-9_]+)"$/remove \1/' \
+                    | sort ;;
+            codex)
+                (grep -oE 'mcp_codex_(upsert|remove) "\$CODEX_CONFIG" "[a-z0-9_]+"' <<<"$2" || true) \
+                    | sed -E 's/^mcp_codex_upsert "\$CODEX_CONFIG" "([a-z0-9_]+)"$/register \1/; s/^mcp_codex_remove "\$CODEX_CONFIG" "([a-z0-9_]+)"$/remove \1/' \
+                    | sort ;;
+        esac
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _parity_fail=0
+        for _h in claude codex; do
+            _f="chezmoi/run_onchange_after_86-$_h-mcp.sh.tmpl"
+            if ! _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f")"; then
+                log_err "registrar render failed: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            _want="$(_reg_expected "$_h" || true)"
+            _got="$(_reg_calls "$_h" "$_render")"
+            if [[ "$_want" != "$_got" ]]; then
+                log_err "registrar parity broken: $_f (identity=$_case)"
+                log_err "  expected: [$_want]"
+                log_err "  actual:   [$_got]"
+                _parity_fail=1
+            fi
+        done
+        if [[ $_parity_fail -eq 0 ]]; then
+            log_ok "registrar parity, claude + codex (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    unset -f _identity_config _providers_want _mcp_servers _reg_expected _reg_calls
+    unset _case _tmpl_fail _f _render _scope_fail _parity_fail _expected _actual _want _got _h
     _chezmoi_cleanup
     trap - EXIT
     unset _chezmoi_config _chezmoi_cleanup
@@ -239,7 +345,112 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. Env-file ensure-var contract (envfile.sh)
+# 6. MCP registrar contract (shared/mcp.sh)
+# ---------------------------------------------------------------------------
+# mcp_codex_upsert is the duplicate-table guard: run it twice against a
+# scratch config and there must be exactly one table after — the TOML
+# duplicate-table bug the old per-server scripts shipped (unguarded
+# append re-run by any chezmoidata edit) must stay structurally
+# impossible. Sandbox HOME so log.sh writes its session log under a temp
+# dir; the functions under test take config paths, never live state.
+log_info "round-tripping MCP registrar contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/mcp-registrar-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/envfile.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/mcp.sh"
+
+    _rt_cfg="$_rt_home/scratch-config.toml"
+    _rt_seed='# hand-managed section
+[model]
+model = "gpt-5"
+
+[mcp_servers.obsidian]
+url = "http://127.0.0.1:27123/mcp"
+bearer_token_env_var = "OBSIDIAN_LOCAL_REST_MCP_TOKEN"
+'
+    printf '%s' "$_rt_seed" > "$_rt_cfg"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+    _rt_tables() { # $1 server — count of its tables in the scratch config
+        grep -c "^\[mcp_servers\.$1\]$" "$_rt_cfg" || true
+    }
+
+    # Upsert handle twice — the second run must not append a second table.
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    _rt_expect "double upsert leaves one table" 1 "$(_rt_tables handle)"
+
+    # A config already carrying duplicates — the shipped bug — heals to one.
+    printf '\n[mcp_servers.handle]\ncommand = "uvx"\n' >> "$_rt_cfg"
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    _rt_expect "upsert heals duplicate tables" 1 "$(_rt_tables handle)"
+    _rt_expect "upsert refreshes the body" 1 "$(grep -c '^args = \["handle-mcp@latest"\]$' "$_rt_cfg" || true)"
+
+    # Remove deletes the whole table and only that table.
+    mcp_codex_remove "$_rt_cfg" "handle"
+    _rt_expect "remove deletes the table" 0 "$(_rt_tables handle)"
+    _rt_expect "remove keeps other tables" 1 "$(_rt_tables obsidian)"
+    _rt_expect "remove keeps hand-managed section" 1 "$(grep -c '^\[model\]$' "$_rt_cfg" || true)"
+
+    # Bearer-token resolution: env var first, then token file; absent
+    # file and empty field are failures the caller turns into skip/defer.
+    _rt_json="$_rt_home/token.json"
+    printf '{"apiKey": "key-from-file"}\n' > "$_rt_json"
+    _rt_expect "token from file" "key-from-file" "$(mcp_bearer_token RT_TOKEN "$_rt_json" apiKey)"
+    # shellcheck disable=SC2034 # used indirectly via ${!_env} in mcp_bearer_token
+    RT_TOKEN=key-from-env
+    _rt_expect "token from env var" "key-from-env" "$(mcp_bearer_token RT_TOKEN "" "")"
+    if mcp_bearer_token RT_TOKEN2 "$_rt_home/absent.json" apiKey; then
+        log_err "absent token file must fail"
+        exit 1
+    else
+        log_ok "absent token file fails"
+    fi
+    printf '{"apiKey": ""}\n' > "$_rt_json"
+    if mcp_bearer_token RT_TOKEN3 "$_rt_json" apiKey; then
+        log_err "empty token field must fail"
+        exit 1
+    else
+        log_ok "empty token field fails"
+    fi
+
+    # ~/.env materialization is append-once; a hand-rotated value wins.
+    mcp_env_ensure "$_rt_home/env-file" RT_NAME key1
+    mcp_env_ensure "$_rt_home/env-file" RT_NAME key2
+    _rt_expect "env ensure is idempotent" "RT_NAME=key1" "$(grep '^RT_NAME=' "$_rt_home/env-file")"
+); then
+    log_ok "MCP registrar contract holds"
+else
+    log_err "MCP registrar contract broken"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 7. Env-file ensure-var contract (envfile.sh)
 # ---------------------------------------------------------------------------
 # envfile_ensure owns the ensure-var operation and its source priority:
 # call-site value, then shell env (explicit override), then the env
@@ -323,6 +534,17 @@ if (
 else
     log_err "env-file ensure-var contract broken"
     _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+if [[ $_fail -eq 0 ]]; then
+    log_ok "all checks passed"
+    exit 0
+else
+    log_err "some checks failed"
+    exit 1
 fi
 
 # ---------------------------------------------------------------------------

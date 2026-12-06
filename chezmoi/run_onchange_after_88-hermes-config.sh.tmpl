@@ -68,7 +68,7 @@ else
     fi
 fi
 
-# ── .env: ensure CORTI_BEARER ────────────────────────────────────────────────
+# ── .env: ensure CORTI_BEARER — endpoint {{ .coding_agents.corti.base_url }} ──
 
 # Hermes is a GUI app — it reads .env files, not shell env vars.
 # Prefer the profile-specific .env; fall back to the default profile .env.

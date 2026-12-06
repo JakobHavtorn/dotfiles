@@ -1,0 +1,156 @@
+{{/*
+title-gen-core — the single authored origin of the session-title
+generation core shared by the three harness adapters:
+
+    dot_config/opencode/plugins/title-gen.ts.tmpl          (opencode)
+    dot_pi/agent/extensions/title-gen.ts.tmpl               (pi)
+    dot_omp/private_agent/hooks/post/title-gen.ts.tmpl       (omp)
+
+Each adapter is a self-contained runtime file: it includes this partial
+at render time, so no cross-file import exists at runtime and no
+harness loader resolves anything outside its own tree.
+
+The core owns what is identical across harnesses: the title agent spec
+read, YAML frontmatter stripping, the /chat/completions call
+(temperature 0.3, max_tokens 100), first-line-if-≤80-chars title
+validation, and the 15s timeout. The adapter owns what differs: which
+event fires, how the session name is set, and where model config is
+read.
+
+Provider facts render from .chezmoidata.yaml (coding_agents.corti):
+the endpoint, and the fallback model — the first non-reasoning entry of
+the corti list, the same selection the adapters' runtime config reads
+perform. A title-format bug or an endpoint change is one edit here.
+
+Contract: the adapter imports readFile from "node:fs/promises" before
+including this partial. Bun implements node:fs, so the omp hook loads
+the same core as the Node-runtime harnesses.
+
+Keys:
+  spec_paths       — config-tree-relative spec locations under $HOME
+                     (e.g. ".config/opencode/agents/title.md"); the core
+                     wraps each in a runtime-HOME template literal
+  models           — the corti model list (coding_agents.corti.models)
+  default_base_url — the corti OpenAI-compatible endpoint
+                     (coding_agents.corti.base_url)
+
+Whitespace is owned here: this partial renders the core block with no
+leading or trailing whitespace, so the rendered .ts bytes stay stable.
+*/}}
+{{- $fallbackModel := "" -}}
+{{- range .models -}}
+{{- if and (eq $fallbackModel "") (eq .reasoning false) -}}
+{{- $fallbackModel = .id -}}
+{{- end -}}
+{{- end -}}
+{{- if eq $fallbackModel "" -}}
+{{- fail "title-gen-core: no non-reasoning model in coding_agents.corti.models — cannot render FALLBACK_MODEL" -}}
+{{- end -}}
+const TITLE_SPEC_PATHS = [
+{{- range .spec_paths }}
+  `${process.env.HOME}/{{ . }}`,
+{{- end }}
+];
+
+const API_TIMEOUT_MS = 15_000;
+
+// OpenAI-compatible endpoint and API key env var — rendered from
+// .chezmoidata.yaml. Adapters whose harness exposes runtime model
+// config override these per call.
+const DEFAULT_BASE_URL = "{{ .default_base_url }}";
+const DEFAULT_API_KEY_ENV = "CORTI_BEARER";
+
+// Non-reasoning model: returns clean content within the token budget.
+// Rendered as the first non-reasoning entry of the corti list.
+const FALLBACK_MODEL = "{{ $fallbackModel }}";
+
+interface TitleRequest {
+  spec: string;
+  userMessage: string;
+  baseUrl: string;
+  apiKeyEnv: string;
+  model: string;
+  log: (msg: string) => void;
+}
+
+async function readTextIfExists(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+async function readFirstText(paths: string[]): Promise<string | null> {
+  for (const p of paths) {
+    const text = await readTextIfExists(p);
+    if (text) return text;
+  }
+  return null;
+}
+
+// The title agent spec — skillctl-symlinked into the harness config tree.
+function readSpec(): Promise<string | null> {
+  return readFirstText(TITLE_SPEC_PATHS);
+}
+
+// Strips YAML frontmatter. The capture must span the multi-line body:
+// [\s\S]* instead of .* — ((.*)$ can never match a multi-line body and
+// silently falls back to the whole file, frontmatter included).
+function extractBody(md: string): string {
+  const m = md.match(/^---\n[\s\S]*?\n---\n([\s\S]*)$/);
+  return m ? m[1].trim() : md.trim();
+}
+
+// One direct API call — returns in ~1s, well inside the hook budget a
+// coding-agent subprocess (10-45s) would race. Returns the first
+// content line when it is a usable title (non-empty, ≤80 chars), else
+// null; the adapter decides what a null title means.
+async function requestTitle(req: TitleRequest): Promise<string | null> {
+  const apiKey = process.env[req.apiKeyEnv];
+  if (!apiKey) {
+    req.log(`${req.apiKeyEnv} not set`);
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${req.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: req.model,
+        messages: [
+          { role: "system", content: extractBody(req.spec) },
+          { role: "user", content: req.userMessage },
+        ],
+        temperature: 0.3,
+        max_tokens: 100,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      req.log(`API ${response.status}: ${await response.text()}`);
+      return null;
+    }
+
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string") {
+      req.log("no content in response");
+      return null;
+    }
+
+    const firstLine = content.trim().split("\n")[0].trim();
+    return firstLine.length > 0 && firstLine.length <= 80 ? firstLine : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+{{- "" -}}
