@@ -92,7 +92,7 @@ echo "  testing connection..."
 
 # GitHub closes the connection with exit 1 even on success, so judge by output.
 out="$(ssh -T git@github.com 2>&1 || true)"
-if printf '%s\n' "$out" | grep -q 'successfully authenticated'; then
+if grep -q 'successfully authenticated' <<<"$out"; then
     echo "  OK — GitHub SSH works"
     echo ""
     echo "Push over SSH from an HTTPS clone (the chezmoi repo):"
