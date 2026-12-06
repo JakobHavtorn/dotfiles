@@ -419,8 +419,10 @@ EOF
     # Bearer-token resolution: env var first, then token file; absent
     # file and empty field are failures the caller turns into skip/defer.
     _rt_json="$_rt_home/token.json"
-    printf '{"apiKey": "key-from-file"}\n' > "$_rt_json"
-    _rt_expect "token from file" "key-from-file" "$(mcp_bearer_token RT_TOKEN "$_rt_json" apiKey)"
+    # Fixture values stay short (under check-secrets.sh's 8-char threshold)
+    # so the secret-shape rule never flags its own test data.
+    printf '{"apiKey": "kf1"}\n' > "$_rt_json"
+    _rt_expect "token from file" "kf1" "$(mcp_bearer_token RT_TOKEN "$_rt_json" apiKey)"
     # shellcheck disable=SC2034 # used indirectly via ${!_env} in mcp_bearer_token
     RT_TOKEN=key-from-env
     _rt_expect "token from env var" "key-from-env" "$(mcp_bearer_token RT_TOKEN "" "")"
@@ -628,6 +630,20 @@ if command -v chezmoi >/dev/null 2>&1; then
         _sc_bdir _sc_fn _sc_file _sc_f _sc_pair
 else
     log_warn "chezmoi not found — skipping sourcing contract"
+fi
+
+# ---------------------------------------------------------------------------
+# 9. Secret shapes (scripts/check-secrets.sh)
+# ---------------------------------------------------------------------------
+# Private-key blocks, known token shapes, secret-bearing JSON fields,
+# key-like filenames — the safety net behind dump.sh's secret-store
+# exclusion (the obsidian-local-rest-api data.json of 2026-12-06 shipped
+# exactly this way). Hits print file:line only, never the content, so
+# the check itself cannot leak what it detects.
+log_info "scanning for private keys and token shapes..."
+if ! bash "$REPO_ROOT/scripts/check-secrets.sh"; then
+    log_err "secret-shaped content found — see file:line above"
+    _fail=1
 fi
 
 # ---------------------------------------------------------------------------

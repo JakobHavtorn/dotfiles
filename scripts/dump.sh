@@ -197,15 +197,25 @@ dump_obsidian() {
         [ -f "$obs_dir/$f" ] && cp "$obs_dir/$f" "$dest/$f"
     done
 
-    # Plugin manifests + data.json (config only; skip main.js/styles.css)
+    # Plugin manifests + data.json (config only; skip main.js/styles.css) —
+    # except secret stores: obsidian-local-rest-api keeps its bearer key in
+    # data.json (the key OBSIDIAN_LOCAL_REST_MCP_TOKEN resolves from — the
+    # live file is a token SOURCE, never a manifest target). The repo is
+    # public; that file never enters a capture. check-secrets.sh guards
+    # the classes this list misses.
     rm -rf "$dest/plugins"
     mkdir -p "$dest/plugins"
     for d in "$obs_dir/plugins/"*/; do
-        local plugin
+        local plugin skip_data_json=0
         plugin=$(basename "$d")
+        case "$plugin" in
+            obsidian-local-rest-api) skip_data_json=1 ;;
+        esac
         mkdir -p "$dest/plugins/$plugin"
         [ -f "$d/manifest.json" ] && cp "$d/manifest.json" "$dest/plugins/$plugin/manifest.json"
-        [ -f "$d/data.json" ] && cp "$d/data.json" "$dest/plugins/$plugin/data.json"
+        if [ "$skip_data_json" -eq 0 ] && [ -f "$d/data.json" ]; then
+            cp "$d/data.json" "$dest/plugins/$plugin/data.json"
+        fi
     done
 }
 
@@ -302,6 +312,19 @@ dump_karabiner
 echo ""
 # Commit on the dump branch; main behind it stays clean.
 git add manifests/
+
+# Secret guard: the capture never commits key material. A future
+# secret-store plugin the dump_obsidian exclusion misses dies here —
+# not in review, not on a public branch.
+_staged=()
+while IFS= read -r _f; do _staged+=("$_f"); done < <(git diff --cached --name-only)
+if [ "${#_staged[@]}" -gt 0 ]; then
+    if ! bash ../scripts/check-secrets.sh "${_staged[@]}"; then
+        echo "  refusing to commit the capture — remove the secret, then re-run" >&2
+        exit 1
+    fi
+fi
+
 if git diff --cached --quiet; then
     git checkout "$BASE_REF"
     git branch -D "$BRANCH" >/dev/null 2>&1 || true
