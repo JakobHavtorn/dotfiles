@@ -73,7 +73,7 @@ Runs on every apply, after file application; guard-first and idempotent, so a se
 Runs on every apply, before file application; same guard rule, and the number orders scripts within a phase.
 
 **sourcing contract**:
-The rule that a run script which calls a shared/ function sources the file that defines it — a sourced file's own calls count too (mcp.sh calls envfile_ensure, so its sourcers need envfile.sh). ci-local renders every run script and fails the build on a call without its source.
+The rule that a run script sources the defining file of every shared/ function its call graph reaches — a called function's own calls count (mcp_bearer_resolve calls log_skip, so its callers need log.sh); sourcing a file alone requires nothing. ci-local renders every run script, recomputes the graph, and fails the build on a call without its source.
 _Avoid_: import check, source check
 
 **defer list**:

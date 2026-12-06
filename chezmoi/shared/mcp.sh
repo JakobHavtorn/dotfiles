@@ -2,8 +2,10 @@
 # mcp.sh — shared helpers for the MCP registrar scripts
 # (run_onchange_after_86-*-mcp.sh.tmpl). Source from other scripts:
 #   source "{{ .chezmoi.sourceDir }}/shared/mcp.sh"
-# Requires the caller to source shared/log.sh and shared/envfile.sh
-# first (log_* and envfile_ensure below).
+# Requires the caller to source shared/log.sh first — dependencies follow
+# the call graph (ci-local's sourcing contract): mcp_bearer_resolve and
+# the codex upsert log through log_*; mcp_env_ensure additionally calls
+# envfile_ensure in shared/envfile.sh. Source what you call.
 #
 # The server list in .chezmoidata.yaml is the one origin; these helpers
 # hold the format knowledge that is not per-harness: bearer-token
