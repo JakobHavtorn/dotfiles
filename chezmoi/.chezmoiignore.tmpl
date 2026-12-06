@@ -8,8 +8,10 @@ Library/
 {{ end }}
 
 {{ if not (has "work" (dig "identity_set" (list .identity) .)) }}
-# corti models wiring is work-only (models.yml.tmpl renders corti providers)
+# corti models wiring is work-only (models.yml.tmpl renders corti providers;
+# chatLanguageModels.json.tmpl renders the corti VS Code BYOK models)
 .omp/agent/models.yml
+Library/Application Support/Code/User/chatLanguageModels.json
 {{ end }}
 
 # Files inside the chezmoi root that aren't home targets

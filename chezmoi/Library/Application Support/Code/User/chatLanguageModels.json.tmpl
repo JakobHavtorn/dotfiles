@@ -1,0 +1,30 @@
+{{- /*
+chatLanguageModels.json — VS Code BYOK custom-endpoint language models.
+
+Whole-file managed: models added through the VS Code "Manage Language
+Models" UI revert on the next chezmoi apply. Add models here instead.
+
+The Corti group renders the stable corti-s1 chat family from
+.chezmoidata.yaml (coding_agents.corti.models); alpha/beta/embedding
+variants stay out of the picker. The API key never enters git: the
+${input:...} variable makes VS Code prompt once per machine and store
+the key in its secret storage.
+*/ -}}
+[
+  {
+    "name": "Corti",
+    "vendor": "customendpoint",
+    "apiKey": "${input:cortiBearer}",
+    "apiType": "chat-completions",
+    "models": [
+{{- $n := 0 }}
+{{- range .coding_agents.corti.models }}
+{{- if and (ne .id "corti-s1-embedding") (not (contains "alpha" .id)) (not (contains "beta" .id)) }}
+{{- if $n }},{{ end }}
+      {"id": "{{ .id }}", "name": "{{ .name }}", "url": "https://ai.eu.corti.app/v1/chat/completions", "toolCalling": true{{ if has "image" .input }}, "vision": true{{ end }}, "maxInputTokens": {{ .context_length }}, "maxOutputTokens": 65536}
+{{- $n = add1 $n }}
+{{- end }}
+{{- end }}
+    ]
+  }
+]
