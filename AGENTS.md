@@ -35,7 +35,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | Path | Description |
 |---|---|
 | `chezmoi/.chezmoi.toml.tmpl` | Prompts on init (identity: one or more of work/personal, comma-separated, e.g. `IDENTITY="work,personal"`; first entry is primary — git author); `IDENTITY` env var skips the prompt |
-| `chezmoi/.chezmoiignore.tmpl` | Excludes non-home-target files, platform-specific paths (k9s, Library on linux), and identity-scoped files (models.yml off non-work machines) |
+| `chezmoi/.chezmoiignore.tmpl` | Excludes non-home-target files, platform-specific paths (k9s, Library on linux), and identity-scoped files (models.yml, VS Code chatLanguageModels.json off non-work machines) |
 | `chezmoi/.chezmoidata.yaml` | Non-secret shared facts (identities, notion deny-list, MCP servers, corti models) — single source of truth for templates |
 | `chezmoi/dot_config/` | Maps to `~/.config/` |
 | `chezmoi/dot_config/fish/config.fish` | PATH setup, corti-cli env, gpu/oc abbreviations (interactive only) |
@@ -99,6 +99,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `chezmoi/run_after_95-vscode-default-app.sh.tmpl` | Darwin only — every apply: sets VS Code as default for dev file types via duti (typed extensions) plus an LSHandlers fallback (UTI-less extensions, one atomic merge-write); non-fatal without duti (arrives with brew bundle) |
 | `chezmoi/run_after_98-layer-defers.sh.tmpl` | Every apply, probes each layer's machine-state preconditions; a missing one records log_defer with its fix hint; silent when clean; the probe registry — new layers register probes here, the report never changes |
 | `chezmoi/run_after_99-bootstrap-report.sh.tmpl` | End-of-run report: replays warn/error/defer lines from the session log and prints the log path; pure presentation — no machine probing; quiet when clean; complements scripts/check-bootstrap.sh (interrupted-apply detection) |
+| `chezmoi/Library/Application Support/Code/User/chatLanguageModels.json.tmpl` | VS Code BYOK custom-endpoint language models (Corti S1 chat family, rendered from .chezmoidata; key via `${input:}` prompt into VS Code secret storage — never in git); work identity only; whole-file managed — edit models here, not the VS Code UI (apply reverts UI additions) |
 | `chezmoi/Library/LaunchAgents/` | launchd plist for daily dump.sh + dump-pr.sh (no `dot_` prefix — Library is not hidden) |
 
 ## Conventions
