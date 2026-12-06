@@ -26,8 +26,8 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `.github/workflows/` | CI |
 | `scripts/check-bootstrap.sh` | Platform-agnostic interrupted-apply detector; called from dump.sh and CI |
 | `scripts/ci-local.sh` | Local runner for all lint checks: JSON validation, shellcheck, `set -euo pipefail` check, template rendering for every identity case, contract round-trips (session log, MCP registrar, env-file ensure), shared-function sourcing contract for run scripts. Called by `.pre-commit-config.yaml` and `.github/workflows/lint.yml` — single source of truth |
-| `scripts/dump.sh` | Daily dump to manifests/ (macOS, launchd): brew, pipx, omf, macOS defaults, obsidian config. PATH-hardened for launchd |
-| `scripts/dump-pr.sh` | Opens a PR for dump.sh manifest changes (macOS, launchd). Closes stale dump PRs first. Called after dump.sh |
+| `scripts/dump.sh` | Daily dump to manifests/ (macOS, launchd): brew, pipx, omf, macOS defaults, obsidian config. PATH-hardened for launchd; commits the capture to the dated dump branch — main of the source clone never carries dump state (refuses a dirty worktree) |
+| `scripts/dump-pr.sh` | Pushes the dump branch dump.sh committed and opens its PR; closes stale dump PRs first. PR mechanics only — the commit lives in dump.sh. Called after dump.sh |
 | `scripts/seed-github-ssh.sh` | GitHub SSH seeder for fresh machines: keygen at `~/.ssh/id_github`, seed host block + Include line, copy pubkey, open settings/keys, verify `ssh -T`; curl-able pre-clone (public repo) |
 
 **`chezmoi/` — chezmoi source root (via `.chezmoiroot`):**
