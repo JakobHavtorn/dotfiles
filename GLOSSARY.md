@@ -165,3 +165,7 @@ _Avoid_: skills store
 **env file**:
 The user-level secrets store at `~/.env` — one `NAME=value` per line, loaded by fish at shell start, read by bearer probes, written by `envfile_ensure` call sites.
 _Avoid_: .env file, secrets file
+
+**secret store**:
+A file whose config fields are live credentials — the Local REST API plugin's `data.json`, the `OBSIDIAN_LOCAL_REST_MCP_TOKEN` source. dump.sh never captures one; check-secrets.sh blocks committing their shapes.
+_Avoid_: secrets file
