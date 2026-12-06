@@ -98,19 +98,32 @@ dump_brew() {
 # ('package_or_url' — git URLs, extras); 'pipx list' does not expose them.
 # ---------------------------------------------------------------------------
 dump_pipx() {
-    if [ ! -d "$HOME/.local/pipx/venvs" ]; then
+    # pipx's venv home is not fixed: Homebrew's pipx on macOS keeps venvs in
+    # ~/Library/Application Support/pipx, other setups use ~/.local/pipx.
+    # Ask pipx where its venvs live; fall back to the default location when
+    # pipx is absent (dumping a leftover default-path install still works).
+    local venvs_dir="$HOME/.local/pipx/venvs"
+    if command -v pipx >/dev/null 2>&1; then
+        local resolved
+        resolved="$(pipx environment 2>/dev/null | sed -n 's/^PIPX_LOCAL_VENVS=//p')"
+        if [ -n "$resolved" ]; then
+            venvs_dir="$resolved"
+        fi
+    fi
+    if [ ! -d "$venvs_dir" ]; then
         echo "  pipx not found, skipping"
         return 0
     fi
 
     echo "  pipx packages..."
-    python3 - > manifests/pipx.txt <<'PY'
+    PIPX_VENVS_DIR="$venvs_dir" python3 - > manifests/pipx.txt <<'PY'
 import glob, json, os
 
 print("# pipx install declaration — consumed by run_onchange_after_70-pipx.sh")
 print("# Lines: 'name' or 'name|source'. Dumped from the venvs' pipx metadata")
 print("# by scripts/dump.sh; lines starting with # are comments.")
-for meta_path in sorted(glob.glob(os.path.expanduser("~/.local/pipx/venvs/*/pipx_metadata.json"))):
+venvs_dir = os.environ["PIPX_VENVS_DIR"]
+for meta_path in sorted(glob.glob(os.path.join(venvs_dir, "*", "pipx_metadata.json"))):
     name = meta_path.split("/")[-2]
     main = json.load(open(meta_path)).get("main_package") or {}
     source = main.get("package_or_url")
