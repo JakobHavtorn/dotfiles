@@ -31,7 +31,10 @@ install_pipx_package() {
         log_ok "$pkg: already installed"
     else
         log_info "installing $pkg..."
-        pipx install "$install_target" 2>&1 | log_tee
+        # Non-fatal per entry, matching brew bundle: one failed entry never
+        # halts the apply. The error logs to the session log, so the
+        # bootstrap report replays it at the end of the apply.
+        log_run --non-fatal "$pkg" pipx install "$install_target"
     fi
 }
 
