@@ -1,63 +1,60 @@
 {{- $ids := dig "identity_set" (list .identity) . -}}
-{{- $mcpVisible := dict -}}
-{{- range $name, $srv := .coding_agents.mcp.servers }}
-{{- if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}
-{{- $mcpVisible = set $mcpVisible $name true }}
-{{- end }}
-{{- end -}}
 {
   "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
   "mcpServers": {
-    "linear": {
+{{- $first := true }}
+{{- range $name, $srv := .coding_agents.mcp.servers }}
+{{- $authBlock := and (dig "client_id_env" "" $srv) (dig "auth_token_url" "" $srv) }}
+{{- if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}
+{{- $cmd := dig "command" "" $srv }}
+{{- $args := dig "args" (list) $srv }}
+{{- $oauth := dig "oauth" false $srv }}
+{{- $bearerEnv := dig "bearer_token_env" "" $srv }}
+{{- $more := or $oauth $authBlock $bearerEnv }}
+{{- if $first }}{{ else }},{{ end }}
+{{- $first = false }}
+    "{{ $name }}": {
+{{- if $cmd }}
+      "type": "stdio",
+      "command": "{{ $cmd }}",
+      "args": [{{ range $i, $arg := $args }}"{{ $arg }}"{{ if lt $i (sub (len $args) 1) }}, {{ end }}{{ end }}]
+{{- else }}
       "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.linear.url }}",
-      "oauth": {}
-    },
-    "slack": {
-      "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.slack.url }}",
+      "url": "{{ $srv.url }}"{{ if $more }},{{ end }}
+{{- if $oauth }}
+{{- if dig "oauth_client_id" "" $srv }}
       "oauth": {
-        "clientId": "${SLACK_CLIENT_ID}",
-        "clientSecret": "${SLACK_CLIENT_SECRET}",
-        "scope": "{{ .coding_agents.mcp.servers.slack.scope }}",
-        "redirectUri": "{{ .coding_agents.mcp.servers.slack.redirect_uri }}",
-        "callbackPort": {{ .coding_agents.mcp.servers.slack.callback_port }}
-      },
+        "clientId": "{{ $srv.oauth_client_id }}",
+        "scope": "{{ $srv.oauth_scope }}"
+      }{{ if or $authBlock $bearerEnv }},{{ end }}
+{{- else if dig "client_id_env" "" $srv }}
+      "oauth": {
+        "clientId": "{{ printf "${%s}" $srv.client_id_env }}",
+        "clientSecret": "{{ printf "${%s}" $srv.client_secret_env }}",
+        "scope": "{{ $srv.scope }}",
+        "redirectUri": "{{ $srv.redirect_uri }}",
+        "callbackPort": {{ $srv.callback_port }}
+      }{{ if or $authBlock $bearerEnv }},{{ end }}
+{{- else }}
+      "oauth": {}{{ if or $authBlock $bearerEnv }},{{ end }}
+{{- end }}
+{{- end }}
+{{- if $authBlock }}
       "auth": {
         "type": "oauth",
-        "tokenUrl": "{{ .coding_agents.mcp.servers.slack.auth_token_url }}",
-        "clientId": "${SLACK_CLIENT_ID}",
-        "clientSecret": "${SLACK_CLIENT_SECRET}"
-      }
-    }{{ if index $mcpVisible "synapse" }},
-    "synapse": {
-      "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.synapse.url }}",
-      "oauth": {
-        "clientId": "{{ .coding_agents.mcp.servers.synapse.oauth_client_id }}",
-        "scope": "{{ .coding_agents.mcp.servers.synapse.oauth_scope }}"
-      }
-    }{{ end }},
-    "notion": {
-      "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.notion.url }}",
-      "oauth": {}
-    }{{ if index $mcpVisible "corti_docs" }},
-    "corti_docs": {
-      "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.corti_docs.url }}"
-    }{{ end }},
-    "obsidian": {
-      "type": "http",
-      "url": "{{ .coding_agents.mcp.servers.obsidian.url }}",
+        "tokenUrl": "{{ $srv.auth_token_url }}",
+        "clientId": "{{ printf "${%s}" $srv.client_id_env }}",
+        "clientSecret": "{{ printf "${%s}" $srv.client_secret_env }}"
+      }{{ if $bearerEnv }},{{ end }}
+{{- end }}
+{{- if $bearerEnv }}
       "headers": {
-        "Authorization": "Bearer ${OBSIDIAN_LOCAL_REST_MCP_TOKEN}"
+        "Authorization": "Bearer {{ printf "${%s}" $bearerEnv }}"
       }
-    }{{ if index $mcpVisible "handle" }},
-    "handle": {
-      "type": "stdio",
-      "command": "{{ $.coding_agents.mcp.servers.handle.command }}",
-      "args": [{{ range $i, $arg := $.coding_agents.mcp.servers.handle.args }}"{{ $arg }}"{{ if lt $i (sub (len $.coding_agents.mcp.servers.handle.args) 1) }}, {{ end }}{{ end }}]
-    }{{ end }}
+{{- end }}
+{{- end }}
+    }
+{{- end }}
+{{- end }}
   }
 }

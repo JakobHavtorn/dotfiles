@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# run_onchange_after_86-mcp-bearer-env.sh.tmpl
+#
+# Bearer-token registrar. Servers with bearer_token_env authenticate via a
+# header token that every harness reads from the environment: opencode,
+# OMP and Pi templates reference the env var, Codex references it in
+# config.toml via bearer_token_env_var, and fish loads ~/.env into new
+# shells. This script resolves each visible token server (env var first,
+# then token_file) and materializes it into ~/.env — independent of any
+# single harness being installed.
+#
+# Re-runs when this script or the chezmoidata source changes:
+# chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
+# identity: {{ $ids := dig "identity_set" (list .identity) . }}{{ join "," $ids }}
+{{- range $name, $srv := .coding_agents.mcp.servers }}
+{{- if and (dig "bearer_token_env" "" $srv) (dig "token_file" "" $srv) (or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids)) }}
+#   {{ $name }} token file: {{ if stat (joinPath $.chezmoi.homeDir (dig "token_file" "" $srv)) }}present{{ else }}absent{{ end }}
+{{- end }}
+{{- end }}
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+source "{{ .chezmoi.sourceDir }}/shared/mcp.sh"
+
+if is_ci; then
+    log_skip "mcp bearer tokens (CI environment)"
+    exit 0
+fi
+
+log_section "mcp bearer tokens"
+
+# ── tokens generated from the server list ────────────────────────────────────
+{{ range $name, $srv := .coding_agents.mcp.servers }}{{ $bearerEnv := dig "bearer_token_env" "" $srv }}{{ if and $bearerEnv (or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids)) }}
+if _token="$(mcp_bearer_resolve "{{ $name }}" "{{ $bearerEnv }}" "{{ joinPath $.chezmoi.homeDir (dig "token_file" "" $srv) }}" "{{ dig "token_field" "" $srv }}")"; then
+    mcp_env_ensure "$HOME/.env" "{{ $bearerEnv }}" "$_token"
+fi
+{{ end }}{{ end }}
+
+log_ok "mcp bearer tokens done"
