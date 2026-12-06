@@ -26,6 +26,7 @@
 set -euo pipefail
 source "{{ .chezmoi.sourceDir }}/shared/log.sh"
 source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+source "{{ .chezmoi.sourceDir }}/shared/envfile.sh"
 source "{{ .chezmoi.sourceDir }}/shared/mcp.sh"
 
 if is_ci; then
