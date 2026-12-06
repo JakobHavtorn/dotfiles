@@ -55,19 +55,23 @@ git push -u origin "$BRANCH" --force
 STALE_PRS=$(gh pr list --state open --search "chore: daily dump in:title" --json number,title --jq '.[].number' 2>/dev/null || true)
 
 for pr_num in $STALE_PRS; do
-    # Don't close the PR we're about to create (shouldn't exist yet, but guard)
-    gh pr close "$pr_num" --comment "Superseded by a newer daily dump PR." 2>/dev/null || true
-    # Delete the stale branch
     stale_branch=$(gh pr view "$pr_num" --json headRefName --jq '.headRefName' 2>/dev/null || true)
-    if [ -n "$stale_branch" ] && [ "$stale_branch" != "$BRANCH" ]; then
-        git push origin --delete "$stale_branch" 2>/dev/null || true
+    # Today's own PR is refreshed by the push, never closed — the close
+    # used to run unguarded (the 2026-12-06 double run closed its own PR,
+    # then the create check skipped against the closed one).
+    if [ "$stale_branch" = "$BRANCH" ]; then
+        continue
     fi
+    gh pr close "$pr_num" --comment "Superseded by a newer daily dump PR." 2>/dev/null || true
+    [ -n "$stale_branch" ] && git push origin --delete "$stale_branch" 2>/dev/null || true
 done
 
 # ── Open new PR ──────────────────────────────────────────────────────────────
 
 # A second run the same day refreshes the branch; the open PR stays as is.
-if gh pr view "$BRANCH" >/dev/null 2>&1; then
+# gh pr view finds closed PRs too, so the state decides, not existence —
+# a closed PR for the branch gets a fresh one.
+if [ "$(gh pr view "$BRANCH" --json state --jq '.state' 2>/dev/null || true)" = "OPEN" ]; then
     echo "  PR already open for $BRANCH — branch refreshed"
 else
     gh pr create \
