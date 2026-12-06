@@ -72,6 +72,10 @@ Runs on every apply, after file application; guard-first and idempotent, so a se
 **run_before**:
 Runs on every apply, before file application; same guard rule, and the number orders scripts within a phase.
 
+**sourcing contract**:
+The rule that a run script sources the defining file of every shared/ function its call graph reaches — a called function's own calls count (mcp_bearer_resolve calls log_skip, so its callers need log.sh); sourcing a file alone requires nothing. ci-local renders every run script, recomputes the graph, and fails the build on a call without its source.
+_Avoid_: import check, source check
+
 **defer list**:
 The defers `run_after_98` records at the end of an apply. Nothing is stored, so a cleared precondition drops out on the next apply.
 _Avoid_: defer window, defer queue, failure list

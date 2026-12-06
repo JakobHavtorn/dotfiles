@@ -537,14 +537,97 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Summary
+# 8. Shared-function sourcing contract (rendered run scripts)
 # ---------------------------------------------------------------------------
-if [[ $_fail -eq 0 ]]; then
-    log_ok "all checks passed"
-    exit 0
+# A run script sources the defining file of every shared/ function its
+# call graph reaches — a called function's own calls count too
+# (mcp_bearer_resolve calls log_skip, so its callers need log.sh), but
+# sourcing a file alone requires nothing: bash needs the definition only
+# when the call happens. The graph is recomputed from the rendered script
+# every run, so a call site added later fails the build until its source
+# line follows. Rendering catches what CI cannot execute — guarded layers
+# never run in clean-install, so an undefined-function bug ships to the
+# first real machine otherwise (the 88-hermes envfile_ensure breakage).
+# Scope: chezmoi run scripts. scripts/*.sh are dev-run and shellchecked.
+log_info "checking shared-function sourcing in run scripts..."
+if command -v chezmoi >/dev/null 2>&1; then
+    _sc_config="$(mktemp)"
+    _sc_bdir="$(mktemp -d)"
+    _sc_cleanup() { rm -f "$_sc_config"; rm -rf "$_sc_bdir"; }
+    trap '_sc_cleanup' EXIT
+    printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" > "$_sc_config"
+
+    # Definition map: one "<function> <file>" line per shared function,
+    # each function's comment-stripped body cached for the closure walk.
+    _sc_defs=""
+    for _sc_f in chezmoi/shared/*.sh; do
+        while IFS= read -r _sc_fn; do
+            _sc_defs+="$_sc_fn $_sc_f"$'\n'
+            awk -v _hdr="$_sc_fn() {" '
+                $0 == _hdr { _in = 1; next }
+                _in && $0 == "}" { exit }
+                _in { print }
+            ' "$_sc_f" | grep -v '^[[:space:]]*#' > "$_sc_bdir/$_sc_fn"
+        done < <(grep -oE '^[a-zA-Z_][a-zA-Z0-9_]*\(\)' "$_sc_f" | tr -d '()')
+    done
+
+    _sc_nfail=0
+    while IFS= read -r _sc_tmpl; do
+        _sc_rendered="$(mktemp)"
+        if ! chezmoi execute-template --config "$_sc_config" --config-format toml \
+            < "$_sc_tmpl" > "$_sc_rendered" 2>/dev/null; then
+            log_err "cannot render: $_sc_tmpl"
+            _sc_nfail=1
+            rm -f "$_sc_rendered"
+            continue
+        fi
+        # Full-line comments stripped — a mention in a comment is not a call.
+        _sc_code="$(grep -v '^[[:space:]]*#' "$_sc_rendered")"
+        rm -f "$_sc_rendered"
+        # Call-graph closure: work starts as the script's own code and
+        # grows by each reached function's cached body until no new
+        # shared function matches; seen keeps the expanded functions.
+        # Sourcing a file alone requires nothing — the call decides.
+        _sc_work="$_sc_code"
+        _sc_seen=""
+        _sc_needed=""
+        _sc_changed=1
+        while (( _sc_changed )); do
+            _sc_changed=0
+            while IFS= read -r _sc_pair; do
+                [[ -n "$_sc_pair" ]] || continue
+                _sc_fn="${_sc_pair%% *}"
+                _sc_file="${_sc_pair#* }"
+                grep -qx "$_sc_fn" <<<"$_sc_seen" && continue
+                grep -qw "$_sc_fn" <<<"$_sc_work" || continue
+                _sc_seen+="$_sc_fn"$'\n'
+                _sc_work+="$(cat "$_sc_bdir/$_sc_fn")"$'\n'
+                _sc_def="$(basename "$_sc_file")"
+                grep -qx "$_sc_def" <<<"$_sc_needed" || _sc_needed+="$_sc_def"$'\n'
+                _sc_changed=1
+            done <<<"$_sc_defs"
+        done
+        while IFS= read -r _sc_def; do
+            [[ -n "$_sc_def" ]] || continue
+            grep -q "shared/$_sc_def" <<<"$_sc_code" && continue
+            log_err "$(basename "$_sc_tmpl") calls shared/$_sc_def functions without sourcing the file"
+            _sc_nfail=1
+        done <<<"$_sc_needed"
+    done < <(find chezmoi -maxdepth 1 -name 'run_*.sh.tmpl' | sort)
+
+    if [[ $_sc_nfail -eq 0 ]]; then
+        log_ok "run scripts source every shared function they call"
+    else
+        _fail=1
+    fi
+
+    _sc_cleanup
+    trap - EXIT
+    unset _sc_config _sc_cleanup _sc_defs _sc_nfail _sc_tmpl _sc_rendered \
+        _sc_code _sc_work _sc_seen _sc_needed _sc_changed _sc_def \
+        _sc_bdir _sc_fn _sc_file _sc_f _sc_pair
 else
-    log_err "some checks failed"
-    exit 1
+    log_warn "chezmoi not found — skipping sourcing contract"
 fi
 
 # ---------------------------------------------------------------------------
