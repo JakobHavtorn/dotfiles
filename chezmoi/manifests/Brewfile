@@ -18,8 +18,12 @@ brew "chezmoi"
 brew "claude-squad"
 # Cross-platform make
 brew "cmake"
+# Container runtimes on MacOS (and Linux) with minimal setup
+brew "colima"
 # GNU File, Shell, and Text utilities
 brew "coreutils"
+# Pack, ship and run any application as a lightweight container
+brew "docker"
 # Select default apps for documents and URL schemes on macOS
 brew "duti"
 # Play, record, convert, and stream select audio and video codecs
