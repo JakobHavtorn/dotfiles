@@ -8,8 +8,9 @@
 # envfile_ensure in shared/envfile.sh. Source what you call.
 #
 # The server list in .chezmoidata.yaml is the one origin; these helpers
-# hold the format knowledge that is not per-harness: bearer-token
-# resolution, the ~/.env store, and the Codex config.toml table surgery.
+# hold the format knowledge that is not per-harness: bearer-token and
+# OAuth client resolution, the ~/.env store, and the Codex config.toml
+# table surgery.
 
 # mcp_bearer_token <env_var> [token_file] [json_field]
 #   Print a bearer token, or return 1 (token file absent) / 2 (file
@@ -66,20 +67,59 @@ mcp_env_ensure() {
     envfile_ensure --in "$1" "$2" "token value missing" "$3"
 }
 
+# mcp_oauth_value <server> <literal> <env_var>
+#   Print an OAuth client field: the literal when set, else the env var
+#   (set by a shell that loaded ~/.env), else nothing. Returns 1 and logs
+#   a defer when an env var is named but empty, so the caller skips the
+#   registration instead of writing a half-configured client.
+mcp_oauth_value() {
+    local _server="$1" _literal="$2" _env="$3"
+    if [[ -n "$_literal" ]]; then
+        printf '%s\n' "$_literal"
+        return 0
+    fi
+    [[ -n "$_env" ]] || return 0
+    if [[ -z "${!_env:-}" ]]; then
+        log_defer "$_server mcp ($_env not set — load ~/.env, then re-apply)"
+        return 1
+    fi
+    printf '%s\n' "${!_env}"
+}
+
 # mcp_codex_remove <config> <server>
-#   Delete the [mcp_servers.<server>] table — its header line to the
-#   next table header or EOF. Removes every copy (a config can carry
-#   duplicates from earlier unguarded appends). No-op when absent.
+#   Delete the [mcp_servers.<server>] table and its subtables
+#   ([mcp_servers.<server>.oauth], which Codex itself writes on login) —
+#   each header line to the next table header or EOF. Removes every copy
+#   (a config can carry duplicates from earlier unguarded appends). No-op
+#   when absent.
 mcp_codex_remove() {
     local _config="$1" _server="$2" _tmp
     [[ -f "$_config" ]] || return 0
-    grep -q "^\[mcp_servers\.$_server\]$" "$_config" || return 0
+    grep -qE "^\[mcp_servers\.$_server(\.[A-Za-z0-9_]+)*\]$" "$_config" || return 0
     _tmp="$(mktemp)"
-    awk -v hdr="[mcp_servers.$_server]" '
-        $0 == hdr { inblock = 1; next }
+    awk -v hdr="[mcp_servers.$_server]" -v subhdr="[mcp_servers.$_server." '
+        $0 == hdr || index($0, subhdr) == 1 { inblock = 1; next }
         /^\[/ { inblock = 0 }
         !inblock { print }
     ' "$_config" > "$_tmp"
+    mv "$_tmp" "$_config"
+}
+
+# mcp_codex_set_top <config> <key> <toml_value>
+#   Set a top-level key (one that belongs before the first table) to a
+#   TOML value: drops every existing top-level copy, then writes the key
+#   as the first line. Keys inside tables are never touched.
+mcp_codex_set_top() {
+    local _config="$1" _key="$2" _value="$3" _tmp
+    _tmp="$(mktemp)"
+    {
+        printf '%s = %s\n' "$_key" "$_value"
+        [[ -f "$_config" ]] && awk -v key="$_key" '
+            /^\[/ { intable = 1 }
+            !intable && $0 ~ "^" key "[ \t]*=" { next }
+            { print }
+        ' "$_config"
+    } > "$_tmp"
     mv "$_tmp" "$_config"
 }
 

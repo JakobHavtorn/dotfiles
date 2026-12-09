@@ -4,12 +4,17 @@
 # Codex MCP registrar. Codex reads MCP servers from ~/.codex/config.toml —
 # hand-managed (personality, project trust, features) and mixed with
 # entries chezmoi does not own, so the file cannot be templated whole.
-# Each server whose registrar list names "codex" gets exactly one
-# [mcp_servers.<name>] table via remove-then-append upsert (mcp_codex_
-# upsert in shared/mcp.sh); stale tables — a server that left the list or
-# lost this machine's identity — are removed. Bearer-auth servers reference
-# the env var in config.toml; the token itself is materialized to ~/.env
-# by run_onchange_after_86-mcp-bearer-env.sh.tmpl.
+# Every server in the list gets exactly one [mcp_servers.<name>] table
+# via remove-then-append upsert (mcp_codex_upsert in shared/mcp.sh);
+# stale tables — a server that lost this machine's identity — are
+# removed. Bearer-auth servers reference the env var in config.toml; the
+# token itself is materialized to ~/.env by
+# run_onchange_after_86-mcp-bearer-env.sh.tmpl. Servers with a
+# pre-registered OAuth client get scopes and an [mcp_servers.<name>.oauth]
+# subtable; Codex has no env indirection for these, so the client secret
+# is written into config.toml (never tracked in git). Codex's OAuth
+# callback is global, not per server: a server's fixed callback_port and
+# redirect_uri become mcp_oauth_callback_port / mcp_oauth_callback_url.
 #
 # Re-runs when this script or the chezmoidata source changes:
 # chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
@@ -17,10 +22,8 @@
 # presence facts:
 #   codex dir: {{ if stat (joinPath .chezmoi.homeDir ".codex") }}present{{ else }}absent{{ end }}
 {{- range $name, $srv := .coding_agents.mcp.servers }}
-{{- if has "codex" (dig "registrar" (list) $srv) }}
 {{- if dig "command" "" $srv }}
 #   {{ includeTemplate "presence-fact" (dict "label" (printf "%s launcher" $name) "tool" (dig "command" "" $srv)) }}
-{{- end }}
 {{- end }}
 {{- end }}
 set -euo pipefail
@@ -42,8 +45,32 @@ log_section "codex mcp registrar"
 
 CODEX_CONFIG="$HOME/.codex/config.toml"
 
+# codex_oauth_body <server> <url> <client id> <client id env> <client secret env> <scope>
+#   Print the table body for a pre-registered OAuth client, or return 1
+#   (deferred: a named env var is empty) so nothing half-configured lands.
+codex_oauth_body() {
+    local _client_id _secret=""
+    _client_id="$(mcp_oauth_value "$1" "$3" "$4")" || return 1
+    if [[ -n "$5" ]]; then
+        _secret="$(mcp_oauth_value "$1" "" "$5")" || return 1
+    fi
+    python3 -c '
+import json, sys
+server, url, client_id, secret, scope = sys.argv[1:6]
+q = json.dumps  # a JSON string is a valid TOML basic string
+lines = ["url = " + q(url)]
+if scope:
+    lines.append("scopes = [" + ", ".join(q(s) for s in scope.split()) + "]")
+if client_id:
+    lines += ["", "[mcp_servers.%s.oauth]" % server, "client_id = " + q(client_id)]
+    if secret:
+        lines.append("client_secret = " + q(secret))
+print("\n".join(lines))
+' "$1" "$2" "$_client_id" "$_secret" "$6"
+}
+
 # ── registrations generated from the server list ─────────────────────────────
-{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if has "codex" (dig "registrar" (list) $srv) }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ $args := dig "args" (list) $srv }}{{ if $cmd }}
+{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ $args := dig "args" (list) $srv }}{{ if $cmd }}
 if command -v "{{ $cmd }}" >/dev/null 2>&1; then
     mcp_codex_upsert "$CODEX_CONFIG" "{{ $name }}" <<'EOF'
 command = "{{ $cmd }}"
@@ -57,12 +84,20 @@ mcp_codex_upsert "$CODEX_CONFIG" "{{ $name }}" <<'EOF'
 url = "{{ $srv.url }}"
 bearer_token_env_var = "{{ dig "bearer_token_env" "" $srv }}"
 EOF
+{{ else if or (dig "oauth_client_id" "" $srv) (dig "client_id_env" "" $srv) (dig "oauth_scope" "" $srv) (dig "scope" "" $srv) }}
+if _body="$(codex_oauth_body "{{ $name }}" "{{ $srv.url }}" "{{ dig "oauth_client_id" "" $srv }}" "{{ dig "client_id_env" "" $srv }}" "{{ dig "client_secret_env" "" $srv }}" "{{ or (dig "oauth_scope" "" $srv) (dig "scope" "" $srv) }}")"; then
+    mcp_codex_upsert "$CODEX_CONFIG" "{{ $name }}" <<<"$_body"
+fi
 {{ else }}
 mcp_codex_upsert "$CODEX_CONFIG" "{{ $name }}" <<'EOF'
 url = "{{ $srv.url }}"
 EOF
+{{ end }}{{ if dig "callback_port" "" $srv }}
+mcp_codex_set_top "$CODEX_CONFIG" mcp_oauth_callback_port {{ $srv.callback_port }}
+{{ end }}{{ with dig "redirect_uri" "" $srv }}
+mcp_codex_set_top "$CODEX_CONFIG" mcp_oauth_callback_url '"{{ . }}"'
 {{ end }}{{ else }}
 mcp_codex_remove "$CODEX_CONFIG" "{{ $name }}"
-{{ end }}{{ end }}{{ end }}
+{{ end }}{{ end }}
 
 log_ok "codex mcp registrar done"
