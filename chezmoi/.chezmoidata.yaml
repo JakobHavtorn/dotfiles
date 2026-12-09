@@ -90,6 +90,12 @@ coding_agents:
       linear:
         url: "https://mcp.linear.app/mcp"
         oauth: true
+      # Slack app (api.slack.com/apps → OAuth & Permissions → Redirect URLs)
+      # must list both callbacks — set by hand, outside this repo:
+      #   http://127.0.0.1:29876/mcp/oauth/callback  omp, pi, opencode, Codex
+      #                                               (Codex appends a subpath)
+      #   http://localhost:29876/callback             Claude Code (fixed path)
+      # Port 29876, not 19876: Zotero's connector holds 19876.
       slack:
         url: "https://mcp.slack.com/mcp"
         oauth: true
