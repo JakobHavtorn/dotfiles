@@ -4,9 +4,11 @@
 # Claude Code MCP registrar. Claude Code reads user-scoped MCP servers from
 # ~/.claude.json — a large stateful file that cannot be templated — so
 # registration goes through `claude mcp` at user scope, the one place that
-# knows Claude Code's MCP format. Which servers register is data: every
-# server whose registrar list names "claude" is registered on machines
-# where its identity is active, and loses its registration elsewhere.
+# knows Claude Code's MCP format. Every server in the list is registered
+# on machines where its identity is active, and loses its registration
+# elsewhere. Servers with a pre-registered OAuth client (static or env
+# client id, scope, fixed callback port) register through add-json; the
+# client secret goes to `claude mcp`, which keeps it in the OS keychain.
 #
 # Re-runs when this script or the chezmoidata source changes:
 # chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
@@ -14,13 +16,11 @@
 # presence facts:
 #   {{ includeTemplate "presence-fact" (dict "label" "claude cli" "tool" "claude") }}
 {{- range $name, $srv := .coding_agents.mcp.servers }}
-{{- if has "claude" (dig "registrar" (list) $srv) }}
 {{- if dig "bearer_token_env" "" $srv }}
 #   {{ $name }} token file: {{ if stat (joinPath $.chezmoi.homeDir (dig "token_file" "" $srv)) }}present{{ else }}absent{{ end }}
 {{- end }}
 {{- if dig "command" "" $srv }}
 #   {{ includeTemplate "presence-fact" (dict "label" (printf "%s launcher" $name) "tool" (dig "command" "" $srv)) }}
-{{- end }}
 {{- end }}
 {{- end }}
 set -euo pipefail
@@ -55,6 +55,36 @@ claude_register_http() { # $1 server, $2 url
     fi
 }
 
+claude_register_http_oauth() { # $1 server, $2 url, $3 client id, $4 client id env, $5 client secret env, $6 scope, $7 callback port
+    local _server="$1" _url="$2" _client_id _secret="" _json
+    _client_id="$(mcp_oauth_value "$_server" "$3" "$4")" || return 0
+    if [[ -n "$5" ]]; then
+        _secret="$(mcp_oauth_value "$_server" "" "$5")" || return 0
+    fi
+    _json="$(python3 -c '
+import json, sys
+url, client_id, scope, port = sys.argv[1:5]
+oauth = {}
+if client_id: oauth["clientId"] = client_id
+if scope: oauth["scopes"] = scope
+if port: oauth["callbackPort"] = int(port)
+print(json.dumps({"type": "http", "url": url, "oauth": oauth}))
+' "$_url" "$_client_id" "$6" "$7")"
+    claude_remove "$_server"
+    local _ok=0
+    if [[ -n "$_secret" ]]; then
+        MCP_CLIENT_SECRET="$_secret" claude mcp add-json --scope user --client-secret \
+            "$_server" "$_json" </dev/null >/dev/null 2>&1 || _ok=$?
+    else
+        claude mcp add-json --scope user "$_server" "$_json" </dev/null >/dev/null 2>&1 || _ok=$?
+    fi
+    if [[ $_ok -eq 0 ]]; then
+        log_ok "claude code: $_server mcp registered"
+    else
+        log_warn "claude code: failed to register $_server mcp"
+    fi
+}
+
 claude_register_http_bearer() { # $1 server, $2 url, $3 env var, $4 token file, $5 json field
     local _token
     if ! _token="$(mcp_bearer_resolve "$1" "$3" "$4" "$5")"; then
@@ -85,14 +115,16 @@ claude_register_stdio() { # $1 server, $2 command, rest: args
 }
 
 # ── registrations generated from the server list ──────────────────────────────
-{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if has "claude" (dig "registrar" (list) $srv) }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ if $cmd }}
+{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ if $cmd }}
 claude_register_stdio "{{ $name }}" "{{ $cmd }}"{{ range $arg := dig "args" (list) $srv }} "{{ $arg }}"{{ end }}
 {{ else if dig "bearer_token_env" "" $srv }}
 claude_register_http_bearer "{{ $name }}" "{{ $srv.url }}" "{{ dig "bearer_token_env" "" $srv }}" "{{ joinPath $.chezmoi.homeDir (dig "token_file" "" $srv) }}" "{{ dig "token_field" "" $srv }}"
+{{ else if or (dig "oauth_client_id" "" $srv) (dig "client_id_env" "" $srv) (dig "oauth_scope" "" $srv) (dig "scope" "" $srv) (dig "callback_port" "" $srv) }}
+claude_register_http_oauth "{{ $name }}" "{{ $srv.url }}" "{{ dig "oauth_client_id" "" $srv }}" "{{ dig "client_id_env" "" $srv }}" "{{ dig "client_secret_env" "" $srv }}" "{{ or (dig "oauth_scope" "" $srv) (dig "scope" "" $srv) }}" "{{ dig "callback_port" "" $srv }}"
 {{ else }}
 claude_register_http "{{ $name }}" "{{ $srv.url }}"
 {{ end }}{{ else }}
 claude_remove "{{ $name }}"
-{{ end }}{{ end }}{{ end }}
+{{ end }}{{ end }}
 
 log_ok "claude mcp registrar done"

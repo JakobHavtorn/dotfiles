@@ -13,10 +13,11 @@
 #   4. Chezmoi templates render for every identity case (work, personal,
 #      dual), with MCP parity: the three templated harness renders match
 #      the server list in .chezmoidata.yaml in both directions, and the
-#      registrar scripts register/remove exactly the marked servers
+#      registrar scripts register/remove exactly the listed servers
 #   5. Session-log read/write contract round-trip (log.sh)
 #   6. MCP registrar contract round-trip (mcp.sh): Codex upsert
-#      idempotence, duplicate-table healing, bearer-token resolution
+#      idempotence, duplicate-table and subtable healing, top-level key
+#      set, bearer-token and OAuth client resolution
 #   7. Env-file ensure-var contract round-trip (envfile.sh)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
@@ -221,16 +222,16 @@ if servers:
         fi
     done
 
-    # Registrar parity — every server whose registrar list names a harness
-    # appears in that harness's rendered registrar script with the right
+    # Registrar parity — every server in the list appears in each
+    # harness's rendered registrar script with the right
     # verb: register where its identity is active, remove elsewhere. A
     # registration the data does not ask for fails too. Both directions,
     # per identity case.
-    _reg_calls_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ $reg := dig "registrar" (list) $s }}{{ if has "@HARNESS@" $reg }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}register {{ $n }}
+    _reg_calls_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}register {{ $n }}
 {{ else }}remove {{ $n }}
-{{ end }}{{ end }}{{ end }}'
-    _reg_expected() { # $1 harness → sorted "verb name" lines from the data
-        printf '%s' "${_reg_calls_tmpl//@HARNESS@/$1}" \
+{{ end }}{{ end }}'
+    _reg_expected() { # sorted "verb name" lines from the data
+        printf '%s' "$_reg_calls_tmpl" \
             | chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
             | sort
     }
@@ -256,7 +257,7 @@ if servers:
                 _parity_fail=1
                 continue
             fi
-            _want="$(_reg_expected "$_h" || true)"
+            _want="$(_reg_expected || true)"
             _got="$(_reg_calls "$_h" "$_render")"
             if [[ "$_want" != "$_got" ]]; then
                 log_err "registrar parity broken: $_f (identity=$_case)"
@@ -416,6 +417,28 @@ EOF
     _rt_expect "remove keeps other tables" 1 "$(_rt_tables obsidian)"
     _rt_expect "remove keeps hand-managed section" 1 "$(grep -c '^\[model\]$' "$_rt_cfg" || true)"
 
+    # Codex writes [mcp_servers.<name>.oauth] itself on login; upsert must
+    # replace it with the table, or TOML gets a duplicate subtable.
+    printf '\n[mcp_servers.slack]\nurl = "u"\n\n[mcp_servers.slack.oauth]\ncallback_url = "c"\n' >> "$_rt_cfg"
+    mcp_codex_upsert "$_rt_cfg" "slack" <<'EOF'
+url = "u"
+
+[mcp_servers.slack.oauth]
+client_id = "id1"
+EOF
+    _rt_expect "upsert leaves one oauth subtable" 1 "$(grep -c '^\[mcp_servers\.slack\.oauth\]$' "$_rt_cfg" || true)"
+    _rt_expect "upsert drops stale subtable keys" 0 "$(grep -c '^callback_url' "$_rt_cfg" || true)"
+    mcp_codex_remove "$_rt_cfg" "slack"
+    _rt_expect "remove deletes subtables" 0 "$(grep -c '^\[mcp_servers\.slack' "$_rt_cfg" || true)"
+
+    # Top-level keys go before the first table, once; table keys survive.
+    printf '\n[tbl]\nport = 1\n' >> "$_rt_cfg"
+    mcp_codex_set_top "$_rt_cfg" port 2
+    mcp_codex_set_top "$_rt_cfg" port 3
+    _rt_expect "set_top writes the first line" "port = 3" "$(head -1 "$_rt_cfg")"
+    _rt_expect "set_top keeps one top-level copy" 1 "$(grep -c '^port = 3$' "$_rt_cfg" || true)"
+    _rt_expect "set_top leaves table keys alone" 1 "$(grep -c '^port = 1$' "$_rt_cfg" || true)"
+
     # Bearer-token resolution: env var first, then token file; absent
     # file and empty field are failures the caller turns into skip/defer.
     _rt_json="$_rt_home/token.json"
@@ -438,6 +461,20 @@ EOF
         exit 1
     else
         log_ok "empty token field fails"
+    fi
+
+    # OAuth client fields: literal first, then env var; a named but
+    # empty env var defers.
+    _rt_expect "oauth value from literal" "lit" "$(mcp_oauth_value s lit RT_OAUTH)"
+    # shellcheck disable=SC2034 # used indirectly via ${!_env} in mcp_oauth_value
+    RT_OAUTH=from-env
+    _rt_expect "oauth value from env var" "from-env" "$(mcp_oauth_value s "" RT_OAUTH)"
+    _rt_expect "oauth value without source is empty" "" "$(mcp_oauth_value s "" "")"
+    if mcp_oauth_value s "" RT_OAUTH_UNSET >/dev/null; then
+        log_err "empty oauth env var must defer"
+        exit 1
+    else
+        log_ok "empty oauth env var defers"
     fi
 
     # ~/.env materialization is append-once; a hand-rotated value wins.
