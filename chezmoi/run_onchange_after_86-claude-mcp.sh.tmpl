@@ -46,9 +46,11 @@ claude_remove() { # $1 server
     claude mcp remove "$1" --scope user >/dev/null 2>&1 || true
 }
 
-claude_register_http() { # $1 server, $2 url
+claude_register_http() { # $1 server, $2 url, $3 optional static OAuth client id
+    local _oauth=()
+    [ -n "${3:-}" ] && _oauth=(--client-id "$3")
     claude_remove "$1"
-    if claude mcp add --transport http --scope user "$1" "$2" >/dev/null 2>&1; then
+    if claude mcp add --transport http --scope user ${_oauth[@]+"${_oauth[@]}"} "$1" "$2" >/dev/null 2>&1; then
         log_ok "claude code: $1 mcp registered"
     else
         log_warn "claude code: failed to register $1 mcp"
@@ -90,7 +92,7 @@ claude_register_stdio "{{ $name }}" "{{ $cmd }}"{{ range $arg := dig "args" (lis
 {{ else if dig "bearer_token_env" "" $srv }}
 claude_register_http_bearer "{{ $name }}" "{{ $srv.url }}" "{{ dig "bearer_token_env" "" $srv }}" "{{ joinPath $.chezmoi.homeDir (dig "token_file" "" $srv) }}" "{{ dig "token_field" "" $srv }}"
 {{ else }}
-claude_register_http "{{ $name }}" "{{ $srv.url }}"
+claude_register_http "{{ $name }}" "{{ $srv.url }}"{{ with dig "oauth_client_id" "" $srv }} "{{ . }}"{{ end }}
 {{ end }}{{ else }}
 claude_remove "{{ $name }}"
 {{ end }}{{ end }}{{ end }}

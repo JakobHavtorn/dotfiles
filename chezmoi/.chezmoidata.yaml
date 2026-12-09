@@ -102,6 +102,7 @@ coding_agents:
         oauth_client_id: "synapse-mcp"
         oauth_scope: "openid email profile offline_access"
         identity: "work"
+        registrar: [claude]
       notion:
         url: "https://mcp.notion.com/mcp"
         oauth: true
