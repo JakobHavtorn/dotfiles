@@ -1,4 +1,10 @@
 if status is-interactive
+    # fish 4.3+ replaces the old universal color variables with a built-in
+    # theme. When the terminal does not report its background color, that
+    # theme paints commands "--reset" — the plain foreground — so valid
+    # commands show white. Pin the classic named blue.
+    set -g fish_color_command blue
+
     # Azure Arc GPU SSH — resource-group stated once; gpu1..gpu4 expand to gpu00N
     for i in 1 2 3 4
         abbr --position command gpu$i "az ssh arc --resource-group cph-datacenter-arc-gpu --vm-name gpu00$i"
