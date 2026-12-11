@@ -175,7 +175,13 @@ dump_macos_defaults() {
         # Lines: domain|key|value — read domain+key, ignore value (dump observes live state).
         awk -F'|' '/^[^#]/{print $1 "|" $2}' "$keys_file" | sort -u | while IFS='|' read -r domain key; do
             [ -n "$domain" ] && [ -n "$key" ] || continue
-            value="$(defaults read "$domain" "$key" 2>/dev/null || echo "(absent)")"
+            # 'currentHost:' prefix = ByHost default — read via -currentHost,
+            # printed with the marker so observed lines match the keys file.
+            if [ "${domain#currentHost:}" != "$domain" ]; then
+                value="$(defaults -currentHost read "${domain#currentHost:}" "$key" 2>/dev/null || echo "(absent)")"
+            else
+                value="$(defaults read "$domain" "$key" 2>/dev/null || echo "(absent)")"
+            fi
             printf '%s %s = %s\n' "$domain" "$key" "$value"
         done
     } > manifests/macos-defaults.txt
