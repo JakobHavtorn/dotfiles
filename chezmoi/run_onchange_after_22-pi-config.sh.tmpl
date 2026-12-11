@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+# presence fact — flips this script's content hash when the precondition
+# changes, so a guard-skip never permanently silences this layer (the
+# mcp.json render always succeeds; this covers the jq default-model step):
+#   {{ includeTemplate "presence-fact" (dict "label" "jq" "tool" "jq") }}
+
+# mcp.json.tmpl hash: {{ include "dot_pi/agent/mcp.json.tmpl" | sha256sum }}
+# chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
+# identity fact: {{ $ids := dig "identity_set" (list .identity) . }}{{ join "," $ids }}
+
+# Renders ~/.pi/agent/mcp.json from the shared .chezmoidata MCP server list,
+# same data as opencode.jsonc and omp mcp.json. Rendered by script rather
+# than a direct chezmoi source file because Pi writes into this file itself:
+# /mcp saves enable/exposure toggles to the defining file and `pi mcp add`
+# appends user-level servers. A direct source file would revert those live
+# changes on every apply; run_onchange re-renders only when its rendered
+# content changes — the template, chezmoidata, or jq presence.
+# Also merges the default model from .chezmoidata into ~/.pi/agent/settings.json
+# (which Pi also writes itself), and Corti model registration is handled by
+# run_onchange_after_25-corti-models.sh.tmpl.
+
+CHEZMOI="{{ .chezmoi.executable }}"
+PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+SOURCE_DIR="{{ .chezmoi.sourceDir }}"
+BASE_CONFIG="$SOURCE_DIR/dot_pi/agent/mcp.json.tmpl"
+LIVE_CONFIG="$PI_AGENT_DIR/mcp.json"
+
+log_section "pi config"
+
+mkdir -p "$PI_AGENT_DIR"
+"$CHEZMOI" execute-template < "$BASE_CONFIG" > "$LIVE_CONFIG"
+log_ok "applied pi mcp.json"
+
+{{ if has "work" $ids }}
+# ── settings.json: default model ─────────────────────────────────────────────
+
+# Pi writes settings.json itself (the /model Ctrl+S default, changelog
+# version), so merge the default model from .chezmoidata.yaml instead of
+# owning the file — the same keys the model picker persists.
+DEFAULT_PROVIDER="corti"
+DEFAULT_MODEL="{{ .coding_agents.corti.default_model }}"
+SETTINGS="$PI_AGENT_DIR/settings.json"
+if [[ ! -f "$SETTINGS" ]]; then
+    printf '{\n  "defaultProvider": "%s",\n  "defaultModel": "%s"\n}\n' \
+        "$DEFAULT_PROVIDER" "$DEFAULT_MODEL" > "$SETTINGS"
+    log_ok "created pi settings.json (default: $DEFAULT_PROVIDER/$DEFAULT_MODEL)"
+elif ! command -v jq >/dev/null 2>&1; then
+    log_skip "pi default model (jq not installed)"
+else
+    tmp="$(mktemp)"
+    if jq --arg provider "$DEFAULT_PROVIDER" --arg model "$DEFAULT_MODEL" \
+        '.defaultProvider = $provider | .defaultModel = $model' \
+        "$SETTINGS" > "$tmp" 2>/dev/null; then
+        if cmp -s "$tmp" "$SETTINGS"; then
+            rm -f "$tmp"
+            log_skip "pi default model already $DEFAULT_PROVIDER/$DEFAULT_MODEL"
+        else
+            mv "$tmp" "$SETTINGS"
+            log_ok "pi default model: $DEFAULT_PROVIDER/$DEFAULT_MODEL"
+        fi
+    else
+        rm -f "$tmp"
+        log_warn "pi settings.json is not valid JSON — default model not set"
+    fi
+fi
+{{ else }}
+log_skip "pi default model (corti is work-only)"
+{{ end }}
+
+log_ok "pi config done"

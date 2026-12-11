@@ -1,0 +1,70 @@
+// Session title generation plugin for opencode.
+//
+// Adapter for the shared title-gen core — the core renders from
+// .chezmoitemplates/title-gen-core; this file is the self-contained
+// runtime plugin. opencode's `title` session hook drives timing
+// (initial + regeneration); this plugin replaces the generation
+// itself — assigning event.result skips opencode's built-in title
+// model request.
+//
+// Model config: no runtime read — the constants baked in by the core
+// match the corti provider in opencode.jsonc (both render from
+// .chezmoidata.yaml); auth comes from the CORTI_BEARER env var.
+//
+// Node runtime — no Bun APIs; use node:fs/promises and fetch.
+//
+// Install path (chezmoi-managed):
+//   dot_config/opencode/plugins/title-gen.ts
+//     → ~/.config/opencode/plugins/title-gen.ts   (auto-discovered, all projects)
+
+import { readFile } from "node:fs/promises";
+import { Plugin } from "@opencode/plugin";
+
+{{ includeTemplate "title-gen-core" (dict
+     "spec_paths" (list ".config/opencode/agents/title.md")
+     "models" .coding_agents.corti.models
+     "default_base_url" .coding_agents.corti.base_url
+) }}
+
+function debug(msg: string) {
+  console.debug(`title-gen: ${msg}`);
+}
+
+export default Plugin.define({
+  id: "title-gen",
+  setup: async (ctx) => {
+    await ctx.session.hook("title", async (event) => {
+      const spec = await readSpec();
+      if (!spec) {
+        debug("title.md not found");
+        return; // fall through to built-in generation
+      }
+
+      // Last user message is the title trigger context. LLM.UserMessage
+      // carries content: ContentPart[] with {type: "text", text} parts.
+      const lastUser = [...event.messages].reverse().find((m) => m.role === "user");
+      const userText = (lastUser?.content ?? [])
+        .filter((p: any) => p.type === "text" && typeof p.text === "string")
+        .map((p: any) => p.text)
+        .join("\n")
+        .trim();
+      if (!userText) {
+        debug("no user message; skipping");
+        return;
+      }
+
+      const title = await requestTitle({
+        spec,
+        userMessage: userText,
+        baseUrl: DEFAULT_BASE_URL,
+        apiKeyEnv: DEFAULT_API_KEY_ENV,
+        model: FALLBACK_MODEL,
+        log: debug,
+      });
+      if (title) {
+        // Setting result skips opencode's built-in title model request.
+        event.result = title;
+      }
+    });
+  },
+});

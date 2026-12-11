@@ -1,0 +1,38 @@
+{{- /*
+  Machine identity: one or more of work/personal. Set IDENTITY in the
+  env to skip the prompt entirely — a single identity ("work") or a
+  comma-separated list ("work,personal"). Without it, chezmoi prompts
+  once and writes the answer into ~/.config/chezmoi/chezmoi.toml under
+  [data]; subsequent applies reuse it from there.
+
+  The first entry is the primary identity (.identity — git author via
+  .identities[.identity], session log). The full list is .identity_set —
+  scoped layers test membership in it, so every listed identity's
+  layers apply.
+
+  To change identity later, re-run `chezmoi init` with IDENTITY set
+  (add --apply to bootstrap in the same pass). IDENTITY always wins
+  over the cached prompt answer.
+*/ -}}
+{{- $raw := env "IDENTITY" -}}
+{{- if not $raw -}}
+{{- $raw = promptStringOnce . "identity" "Machine identity (work, personal, or comma-separated like work,personal)" "work" -}}
+{{- end -}}
+{{- $ids := list -}}
+{{- range $tok := splitList "," $raw -}}
+{{- $tok = trim $tok -}}
+{{- if and $tok (not (has $tok $ids)) -}}
+{{- $ids = append $ids $tok -}}
+{{- end -}}
+{{- end -}}
+{{- if not $ids -}}
+{{- fail "empty identity — set IDENTITY=work, personal, or a comma-separated list" -}}
+{{- end -}}
+{{- range $tok := $ids -}}
+{{- if not (or (eq $tok "work") (eq $tok "personal")) -}}
+{{- fail (printf "unknown identity %q (expected work or personal; comma-separated for several)" $tok) -}}
+{{- end -}}
+{{- end -}}
+[data]
+    identity = {{ index $ids 0 | quote }}
+    identity_set = [{{ range $i, $tok := $ids }}{{ if $i }}, {{ end }}{{ $tok | quote }}{{ end }}]

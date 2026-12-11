@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# run_after_87-iterm2-config.sh.tmpl
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+
+# Installs the iTerm2 settings manifest onto machines that have no iTerm2
+# settings yet. Runs every apply; the guard is the whole state check —
+# evaluated at execution time, so "delete the live plist and re-apply"
+# always works. A machine with existing settings is never overwritten —
+# it is the source of truth and dump.sh observes it.
+
+{{ if eq .chezmoi.os "darwin" -}}
+
+log_section "iterm2 config"
+
+MANIFEST="{{ .chezmoi.sourceDir }}/manifests/iterm2/com.googlecode.iterm2.plist"
+LIVE="$HOME/Library/Preferences/com.googlecode.iterm2.plist"
+
+if [ ! -f "$MANIFEST" ]; then
+    log_skip "iterm2 config (no manifest in repo)"
+    exit 0
+fi
+
+if [ -f "$LIVE" ]; then
+    log_skip "iterm2 config (existing settings — dump.sh observes them; delete $LIVE and re-apply to reset to repo state)"
+    exit 0
+fi
+
+defaults import com.googlecode.iterm2 "$MANIFEST" 2>&1 | log_tee
+log_ok "iterm2 settings installed — load on first iTerm2 launch"
+
+{{ else -}}
+
+log_skip "iterm2 config (not darwin)"
+
+{{ end -}}

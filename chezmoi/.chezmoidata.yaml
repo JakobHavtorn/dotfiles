@@ -1,0 +1,201 @@
+# Machine identity — determines git author and layer scoping. The
+# .chezmoi.toml.tmpl prompt sets .identity to the first listed identity
+# and .identity_set to every active identity; comma-separated input
+# (IDENTITY="work,personal") activates several at once.
+# run_onchange_after_10-git-config reads .identities[.identity] for
+# name + email.
+identities:
+  work:
+    name: "Jakob Havtorn"
+    email: "jdh@corti.ai"
+  personal:
+    name: "Jakob Havtorn"
+    email: "havtorn93@gmail.com"
+
+# Non-secret shared facts. Available in templates as top-level variables (e.g. .identities, .coding_agents).
+
+# Coding agent config — shared across opencode + omp + pi. Single source of truth
+# for notion deny-list, MCP servers, corti model list.
+coding_agents:
+  # Canonical notion deny-list — union of all actions denied across opencode.jsonc
+  # and private_config.yml. Entries are hyphenated tool suffixes without the
+  # notion_ prefix — except notion-convert-page-to-skill, which carries a
+  # notion- prefix. The omp template strips 'notion-' then swaps hyphens for
+  # underscores; opencode prefixes each entry with notion_notion-.
+  notion:
+    deny_actions:
+      - create-attachment
+      - create-comment
+      - create-database
+      - create-file-upload
+      - create-folder
+      - create-pages
+      - create-view
+      - update-folder
+      - update-view
+      - update-data-source
+      - duplicate-page
+      - download-attachment
+      - move-pages
+      - get-comments
+      - get-users
+      - get-teams
+      - get-session-status
+      - list-favorite-pages
+      - list-private-pages
+      - list-recent-pages
+      - list-shared-pages
+      - list-session-events
+      - query-meeting-notes
+      - query-sessions
+      - search-sessions
+      - search-agents
+      - spawn-session
+      - stop-session
+      - send-message-to-session
+      - wait-session
+      - read-session-event
+      - notion-convert-page-to-skill
+    # opencode supports wildcard actions; emit these in addition to the explicit
+    # list (they subsume the create-* and list-* entries above).
+    deny_wildcards:
+      - create-*
+      - list-*
+
+  # MCP server definitions shared across opencode.jsonc, omp/pi mcp.json, and the
+  # 86-* MCP registrar scripts. Format-agnostic data; each harness renders its
+  # own key names and env-var syntax ({env:...} for opencode, ${...} for omp/pi).
+  # Common keys:
+  #   url                    remote server endpoint (no `command`)
+  #   command + args         local stdio server (no `url`)
+  #   oauth: true            renders an oauth object — fields from oauth_client_id/
+  #                         oauth_scope (static client), client_id_env/
+  #                         client_secret_env (env-credential pair), or empty {}
+  #   bearer_token_env       renders an Authorization: Bearer header from this
+  #                         env var; registrars materialize it into ~/.env
+  #   token_file + token_field  where the bearer token lives when not in the
+  #                         environment: a JSON file, path relative to $HOME
+  #   client_secret_env     env var holding the OAuth client secret
+  #   scope / oauth_scope   space-separated OAuth scopes to request
+  #   callback_port + redirect_uri  fixed OAuth callback, for servers whose
+  #                         client pre-registers its redirect URL
+  # Every server is also registered imperatively with Claude Code and Codex —
+  # their configs are stateful or hand-managed and cannot be templated
+  # (claude mcp CLI, ~/.codex/config.toml); see the 86-* registrar scripts.
+  #   identity: <work|personal>
+  #                         renders only on machines whose .identity_set
+  #                         contains that identity
+  mcp:
+    servers:
+      linear:
+        url: "https://mcp.linear.app/mcp"
+        oauth: true
+      # Slack app (api.slack.com/apps → OAuth & Permissions → Redirect URLs)
+      # must list both callbacks — set by hand, outside this repo:
+      #   http://127.0.0.1:29876/mcp/oauth/callback  omp, pi, opencode, Codex
+      #                                               (Codex appends a subpath)
+      #   http://localhost:29876/callback             Claude Code (fixed path)
+      # Port 29876, not 19876: Zotero's connector holds 19876.
+      slack:
+        url: "https://mcp.slack.com/mcp"
+        oauth: true
+        client_id_env: SLACK_CLIENT_ID
+        client_secret_env: SLACK_CLIENT_SECRET
+        scope: "search:read.public search:read.private search:read.mpim search:read.im search:read.files files:read search:read.users chat:write users:read users:read.email channels:history groups:history mpim:history im:history"
+        callback_port: 29876
+        redirect_uri: "http://127.0.0.1:29876/mcp/oauth/callback"
+        auth_token_url: "https://slack.com/api/oauth.v2.user.access"
+      synapse:
+        url: "https://mcp.synapse.corti.app/mcp"
+        oauth: true
+        oauth_client_id: "synapse-mcp"
+        oauth_scope: "openid email profile offline_access"
+        identity: "work"
+      notion:
+        url: "https://mcp.notion.com/mcp"
+        oauth: true
+      # Mintlify-hosted docs MCP — tools: search_corti_api_documentation,
+      # query_docs_filesystem_corti_api_documentation. No auth.
+      corti_docs:
+        url: "https://docs.corti.ai/mcp"
+        identity: "work"
+      obsidian:
+        url: "http://127.0.0.1:27123/mcp"
+        bearer_token_env: OBSIDIAN_LOCAL_REST_MCP_TOKEN
+        # Obsidian Local REST API plugin data.json — the plugin writes the
+        # apiKey on first run; the bearer-env registrar copies it to ~/.env.
+        token_file: "Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian/plugins/obsidian-local-rest-api/data.json"
+        token_field: apiKey
+      # handle-mcp — grocery shopping at nemlig.com, BilkaToGo and REMA 1000
+      # (github.com/NJohansen/handle-mcp). Personal identity only.
+      # Store login is manual, outside the apply: uvx handle-mcp@latest login <store>
+      handle:
+        command: "uvx"
+        args: ["handle-mcp@latest"]
+        identity: "personal"
+
+  # Corti provider facts — single source of truth for the endpoint and
+  # model list. Consumers: models.yml.tmpl, opencode.jsonc.tmpl,
+  # aft.jsonc.tmpl, the pi config run script (default model), and the
+  # title-gen core partial (endpoint; first non-reasoning model as the
+  # title fallback). Work identity only.
+  corti:
+    # OpenAI-compatible API endpoint, shared by every harness provider
+    # config.
+    base_url: "https://ai.eu.corti.app/v1"
+    default_model: "corti-s1"
+    models:
+      - id: corti-s1
+        name: "Corti S1"
+        reasoning: true
+        input: [text]
+        context_length: 1048576
+        cost: { input: 2, output: 8, cacheRead: 0.200000, cacheWrite: 0 }
+      - id: corti-s1-alpha
+        name: "Corti S1 Alpha"
+        reasoning: true
+        input: [text]
+        context_length: 528000
+        cost: { input: 2, output: 8, cacheRead: 0.200000, cacheWrite: 0 }
+      - id: corti-s1-beta
+        name: "Corti S1 Beta"
+        reasoning: true
+        input: [text]
+        context_length: 528000
+        cost: { input: 2, output: 8, cacheRead: 0.200000, cacheWrite: 0 }
+      - id: corti-s1-instant
+        name: "Corti S1 Instant"
+        reasoning: false
+        input: [text]
+        context_length: 1048576
+        cost: { input: 2, output: 8, cacheRead: 0.200000, cacheWrite: 0 }
+      - id: corti-s1-mini
+        name: "Corti S1 Mini"
+        reasoning: true
+        input: [text, image]
+        context_length: 262144
+        cost: { input: 1, output: 4, cacheRead: 0.100000, cacheWrite: 0 }
+      - id: corti-s1-mini-beta
+        name: "Corti S1 Mini Beta"
+        reasoning: true
+        input: [text, image]
+        context_length: 262144
+        cost: { input: 1, output: 4, cacheRead: 0.100000, cacheWrite: 0 }
+      - id: corti-s1-mini-instant
+        name: "Corti S1 Mini Instant"
+        reasoning: false
+        input: [text, image]
+        context_length: 262144
+        cost: { input: 1, output: 4, cacheRead: 0.100000, cacheWrite: 0 }
+      - id: corti-s1-mini-instant-beta
+        name: "Corti S1 Mini Instant Beta"
+        reasoning: false
+        input: [text, image]
+        context_length: 262144
+        cost: { input: 1, output: 4, cacheRead: 0.200000, cacheWrite: 0 }
+      - id: corti-s1-embedding
+        name: "Corti S1 Embedding"
+        reasoning: false
+        input: [text]
+        context_length: 16384
+        cost: { input: 0.030000, output: 0, cacheRead: 0, cacheWrite: 0 }

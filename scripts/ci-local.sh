@@ -1,0 +1,695 @@
+#!/usr/bin/env bash
+# ci-local.sh — lint checks for the dotfiles repo.
+#
+# Single source of truth for both local and CI runs.
+# Called from .github/workflows/lint.yml and runnable as scripts/ci-local.sh.
+#
+# Usage: scripts/ci-local.sh
+#
+# Checks:
+#   1. JSON template files parse as valid JSON
+#   2. Shellcheck on all .sh files (severity: warning, matching CI)
+#   3. set -euo pipefail present in all executable scripts
+#   4. Chezmoi templates render for every identity case (work, personal,
+#      dual), with MCP parity: the three templated harness renders match
+#      the server list in .chezmoidata.yaml in both directions, and the
+#      registrar scripts register/remove exactly the listed servers
+#   5. Session-log read/write contract round-trip (log.sh)
+#   6. MCP registrar contract round-trip (mcp.sh): Codex upsert
+#      idempotence, duplicate-table and subtable healing, top-level key
+#      set, bearer-token and OAuth client resolution
+#   7. Env-file ensure-var contract round-trip (envfile.sh)
+#
+# Does NOT run the clean-install workflows — those need a fresh OS
+# and have side effects unsuitable for a live machine.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
+
+# shellcheck disable=SC1091
+source "$REPO_ROOT/chezmoi/shared/log.sh"
+
+_fail=0
+
+log_section "lint checks"
+
+# ---------------------------------------------------------------------------
+# 1. Validate JSON template files
+# ---------------------------------------------------------------------------
+log_info "validating JSON templates..."
+# Intentionally a list — adding more JSON templates later is trivial.
+# shellcheck disable=SC2043
+for _f in chezmoi/dot_config/opencode/cli.json.tmpl; do
+    [[ -f "$_f" ]] || continue
+    if python3 -c "import json; json.load(open('$_f'))" 2>/dev/null; then
+        log_ok "$_f: valid JSON"
+    else
+        log_err "$_f: invalid JSON"
+        _fail=1
+    fi
+done
+unset _f
+
+# ---------------------------------------------------------------------------
+# 2. Shellcheck (severity: warning — same as CI)
+# ---------------------------------------------------------------------------
+if command -v shellcheck >/dev/null 2>&1; then
+    log_info "running shellcheck..."
+    # Only .sh files; .sh.tmpl contains Go template syntax ({{ }}) that
+    # is not valid bash.
+    _sc_files=()
+    while IFS= read -r _f; do
+        _sc_files+=("$_f")
+    done < <(find chezmoi scripts -name '*.sh' \
+        | grep -v '/shared/log.sh$' \
+        | grep -v '/shared/env.sh$' \
+        | grep -v '/shared/manifest.sh$' \
+        | sort)
+    if [[ ${#_sc_files[@]} -gt 0 ]]; then
+        if shellcheck --severity=warning "${_sc_files[@]}" 2>&1; then
+            log_ok "shellcheck (${#_sc_files[@]} files)"
+        else
+            log_err "shellcheck found issues"
+            _fail=1
+        fi
+    fi
+    unset _sc_files _f
+else
+    log_warn "shellcheck not found — skipping"
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Verify set -euo pipefail in all executable scripts
+# ---------------------------------------------------------------------------
+log_info "checking set -euo pipefail..."
+_missing=0
+while IFS= read -r _f; do
+    [[ -f "$_f" ]] || continue
+    case "$_f" in
+        # Sourced libraries: the caller sets -euo pipefail; a library
+        # must not enable errexit mid-source.
+        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/mcp.sh|*/shared/envfile.sh) continue ;;
+    esac
+    if ! grep -q 'set -euo pipefail' "$_f"; then
+        log_err "missing 'set -euo pipefail': $_f"
+        _missing=1
+    fi
+done < <(find chezmoi/run_before_* chezmoi/run_once_* chezmoi/run_onchange_* chezmoi/run_after_* scripts/*.sh chezmoi/shared/*.sh 2>/dev/null | sort)
+if [[ $_missing -eq 0 ]]; then
+    log_ok "all scripts have 'set -euo pipefail'"
+else
+    _fail=1
+fi
+unset _f _missing
+
+# ---------------------------------------------------------------------------
+# 4. Render templates for every identity case
+# ---------------------------------------------------------------------------
+if command -v chezmoi >/dev/null 2>&1; then
+    log_info "rendering templates for every identity case..."
+    _chezmoi_config="$(mktemp)"
+    _chezmoi_cleanup() { rm -f "$_chezmoi_config"; }
+    trap '_chezmoi_cleanup' EXIT
+
+    _identity_config() {
+        # $1: identity case, $2: config output path.
+        # work: no identity_set — exercises the dig fallback for configs
+        # written before identity_set existed. personal/dual: current
+        # format; dual is IDENTITY="work,personal" with work primary.
+        case "$1" in
+            work)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" ;;
+            personal)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "personal"\nidentity_set = ["personal"]\n' "$REPO_ROOT" ;;
+            dual)
+                printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n' "$REPO_ROOT" ;;
+        esac > "$2"
+    }
+
+    # .chezmoidata.yaml (identities map) is always loaded from the source
+    # dir, so only the identity fields go in the config.
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _tmpl_fail=0
+        while IFS= read -r _f; do
+            if ! chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f" > /dev/null 2>&1; then
+                log_err "FAILED: $_f (identity=$_case)"
+                chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f" 2>&1 || true
+                _tmpl_fail=1
+            fi
+        done < <(find . -name '*.tmpl' -not -path './.git/*' -not -name '.chezmoi.toml.tmpl' | sort)
+        if [[ $_tmpl_fail -eq 0 ]]; then
+            log_ok "templates render (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    # Identity scoping, non-MCP part: the providers block is work-only.
+    # MCP server scoping is asserted below by parity against the server
+    # list, which subsumes the old synapse/handle spot checks.
+    _providers_want() { # $1 expected (1 present / 0 absent)
+        if [[ "$1" -eq 1 ]] && ! grep -qF '"providers"' <<<"$_render"; then
+            log_err "identity=$_case: expected providers in opencode.jsonc"
+            _scope_fail=1
+        elif [[ "$1" -eq 0 ]] && grep -qF '"providers"' <<<"$_render"; then
+            log_err "identity=$_case: did not expect providers in opencode.jsonc"
+            _scope_fail=1
+        fi
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < chezmoi/dot_config/opencode/opencode.jsonc.tmpl)"
+        _scope_fail=0
+        case "$_case" in
+            work)     _providers_want 1 ;;
+            personal) _providers_want 0 ;;
+            dual)     _providers_want 1 ;;
+        esac
+        if [[ $_scope_fail -eq 0 ]]; then
+            log_ok "providers scoping (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    # MCP parity — the server list in .chezmoidata.yaml is the one
+    # origin. For every identity case, each templated harness render must
+    # be valid JSON and carry exactly the visible server set: a server in
+    # the data but missing from a render fails; a render carrying an
+    # unlisted server fails. Both directions, per identity case.
+    _mcp_expected_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}{{ $n }}
+{{ end }}{{ end }}'
+    _mcp_servers() { # $1: rendered config on stdin → sorted server names
+        python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+servers = d.get("mcpServers") or d.get("mcp", {}).get("servers", {})
+if servers:
+    print("\n".join(sorted(servers)))
+'
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _expected="$(printf '%s' "$_mcp_expected_tmpl" | chezmoi execute-template --config "$_chezmoi_config" --config-format toml || true)"
+        _parity_fail=0
+        for _f in \
+            chezmoi/dot_config/opencode/opencode.jsonc.tmpl \
+            chezmoi/dot_omp/private_agent/mcp.json.tmpl \
+            chezmoi/dot_pi/agent/mcp.json.tmpl; do
+            if ! _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f")"; then
+                log_err "MCP render failed: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            if ! _actual="$(printf '%s' "$_render" | _mcp_servers)"; then
+                log_err "MCP render is not valid JSON: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            if [[ "$_expected" != "$_actual" ]]; then
+                log_err "MCP parity broken: $_f (identity=$_case)"
+                log_err "  expected: [$_expected]"
+                log_err "  actual:   [$_actual]"
+                _parity_fail=1
+            fi
+        done
+        if [[ $_parity_fail -eq 0 ]]; then
+            log_ok "mcp parity, all three templated harnesses (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    # Registrar parity — every server in the list appears in each
+    # harness's rendered registrar script with the right
+    # verb: register where its identity is active, remove elsewhere. A
+    # registration the data does not ask for fails too. Both directions,
+    # per identity case.
+    _reg_calls_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}register {{ $n }}
+{{ else }}remove {{ $n }}
+{{ end }}{{ end }}'
+    _reg_expected() { # sorted "verb name" lines from the data
+        printf '%s' "$_reg_calls_tmpl" \
+            | chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
+            | sort
+    }
+    _reg_calls() { # $1 harness, $2 rendered script → sorted "verb name" lines
+        case "$1" in
+            claude)
+                (grep -oE 'claude_(register_[a-z_]+|remove) "[a-z0-9_]+"' <<<"$2" || true) \
+                    | sed -E 's/^claude_register_[a-z_]+ "([a-z0-9_]+)"$/register \1/; s/^claude_remove "([a-z0-9_]+)"$/remove \1/' \
+                    | sort ;;
+            codex)
+                (grep -oE 'mcp_codex_(upsert|remove) "\$CODEX_CONFIG" "[a-z0-9_]+"' <<<"$2" || true) \
+                    | sed -E 's/^mcp_codex_upsert "\$CODEX_CONFIG" "([a-z0-9_]+)"$/register \1/; s/^mcp_codex_remove "\$CODEX_CONFIG" "([a-z0-9_]+)"$/remove \1/' \
+                    | sort ;;
+        esac
+    }
+    for _case in work personal dual; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _parity_fail=0
+        for _h in claude codex; do
+            _f="chezmoi/run_onchange_after_86-$_h-mcp.sh.tmpl"
+            if ! _render="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml < "$_f")"; then
+                log_err "registrar render failed: $_f (identity=$_case)"
+                _parity_fail=1
+                continue
+            fi
+            _want="$(_reg_expected || true)"
+            _got="$(_reg_calls "$_h" "$_render")"
+            if [[ "$_want" != "$_got" ]]; then
+                log_err "registrar parity broken: $_f (identity=$_case)"
+                log_err "  expected: [$_want]"
+                log_err "  actual:   [$_got]"
+                _parity_fail=1
+            fi
+        done
+        if [[ $_parity_fail -eq 0 ]]; then
+            log_ok "registrar parity, claude + codex (identity=$_case)"
+        else
+            _fail=1
+        fi
+    done
+
+    unset -f _identity_config _providers_want _mcp_servers _reg_expected _reg_calls
+    unset _case _tmpl_fail _f _render _scope_fail _parity_fail _expected _actual _want _got _h
+    _chezmoi_cleanup
+    trap - EXIT
+    unset _chezmoi_config _chezmoi_cleanup
+else
+    log_warn "chezmoi not found — skipping template rendering"
+fi
+
+# ---------------------------------------------------------------------------
+# 5. Session-log read/write contract (log.sh)
+# ---------------------------------------------------------------------------
+# log.sh owns both sides of the session-log line format: the log_* write
+# path and session_read. Round-trip them through the module's own
+# functions under a sandboxed HOME — log.sh derives its state dir from
+# $HOME at source time, so the real session log is never touched. The
+# subshell keeps the re-source and its writes contained.
+log_info "round-tripping session-log read/write contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/session-log-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+
+    # A missing log reads as no output, exit 0.
+    _rt_expect "read of missing log is empty" "" "$(session_read warn error defer)"
+
+    # Round-trip every replayed level through the write functions — the
+    # log file is what is under test, so the terminal echo is dropped.
+    # The other levels must stay invisible to the read.
+    log_warn "w-1 with  double  spaces" >/dev/null
+    log_err "e-1 (punctuation: ok?)" >/dev/null 2>&1
+    log_defer "d-1 fix hint" >/dev/null
+    log_ok "not replayed" >/dev/null
+    log_info "not replayed" >/dev/null
+    log_skip "not replayed" >/dev/null
+    _rt_expect "levels, order, and messages round-trip" \
+        $'warn w-1 with  double  spaces\nerror e-1 (punctuation: ok?)\ndefer d-1 fix hint' \
+        "$(session_read warn error defer)"
+    _rt_expect "single-level read" \
+        $'defer d-1 fix hint' \
+        "$(session_read defer)"
+    _rt_expect "read of a never-written level is empty" "" "$(session_read section)"
+
+    # An unreadable log reads as no output, exit 0. Point _SESSION_LOG at
+    # a directory, read, then restore — so the assertion's own log_ok
+    # writes to a usable log.
+    _rt_real_log="$_SESSION_LOG"
+    mkdir "$_rt_home/log-is-a-dir"
+    _SESSION_LOG="$_rt_home/log-is-a-dir"
+    _rt_unreadable="$(session_read warn)"
+    _SESSION_LOG="$_rt_real_log"
+    _rt_expect "read of unreadable log is empty" "" "$_rt_unreadable"
+); then
+    log_ok "session-log contract holds"
+else
+    log_err "session-log read/write contract broken"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 6. MCP registrar contract (shared/mcp.sh)
+# ---------------------------------------------------------------------------
+# mcp_codex_upsert is the duplicate-table guard: run it twice against a
+# scratch config and there must be exactly one table after — the TOML
+# duplicate-table bug the old per-server scripts shipped (unguarded
+# append re-run by any chezmoidata edit) must stay structurally
+# impossible. Sandbox HOME so log.sh writes its session log under a temp
+# dir; the functions under test take config paths, never live state.
+log_info "round-tripping MCP registrar contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/mcp-registrar-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/envfile.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/mcp.sh"
+
+    _rt_cfg="$_rt_home/scratch-config.toml"
+    _rt_seed='# hand-managed section
+[model]
+model = "gpt-5"
+
+[mcp_servers.obsidian]
+url = "http://127.0.0.1:27123/mcp"
+bearer_token_env_var = "OBSIDIAN_LOCAL_REST_MCP_TOKEN"
+'
+    printf '%s' "$_rt_seed" > "$_rt_cfg"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+    _rt_tables() { # $1 server — count of its tables in the scratch config
+        grep -c "^\[mcp_servers\.$1\]$" "$_rt_cfg" || true
+    }
+
+    # Upsert handle twice — the second run must not append a second table.
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    _rt_expect "double upsert leaves one table" 1 "$(_rt_tables handle)"
+
+    # A config already carrying duplicates — the shipped bug — heals to one.
+    printf '\n[mcp_servers.handle]\ncommand = "uvx"\n' >> "$_rt_cfg"
+    mcp_codex_upsert "$_rt_cfg" "handle" <<'EOF'
+command = "uvx"
+args = ["handle-mcp@latest"]
+EOF
+    _rt_expect "upsert heals duplicate tables" 1 "$(_rt_tables handle)"
+    _rt_expect "upsert refreshes the body" 1 "$(grep -c '^args = \["handle-mcp@latest"\]$' "$_rt_cfg" || true)"
+
+    # Remove deletes the whole table and only that table.
+    mcp_codex_remove "$_rt_cfg" "handle"
+    _rt_expect "remove deletes the table" 0 "$(_rt_tables handle)"
+    _rt_expect "remove keeps other tables" 1 "$(_rt_tables obsidian)"
+    _rt_expect "remove keeps hand-managed section" 1 "$(grep -c '^\[model\]$' "$_rt_cfg" || true)"
+
+    # Codex writes [mcp_servers.<name>.oauth] itself on login; upsert must
+    # replace it with the table, or TOML gets a duplicate subtable.
+    printf '\n[mcp_servers.slack]\nurl = "u"\n\n[mcp_servers.slack.oauth]\ncallback_url = "c"\n' >> "$_rt_cfg"
+    mcp_codex_upsert "$_rt_cfg" "slack" <<'EOF'
+url = "u"
+
+[mcp_servers.slack.oauth]
+client_id = "id1"
+EOF
+    _rt_expect "upsert leaves one oauth subtable" 1 "$(grep -c '^\[mcp_servers\.slack\.oauth\]$' "$_rt_cfg" || true)"
+    _rt_expect "upsert drops stale subtable keys" 0 "$(grep -c '^callback_url' "$_rt_cfg" || true)"
+    mcp_codex_remove "$_rt_cfg" "slack"
+    _rt_expect "remove deletes subtables" 0 "$(grep -c '^\[mcp_servers\.slack' "$_rt_cfg" || true)"
+
+    # Top-level keys go before the first table, once; table keys survive.
+    printf '\n[tbl]\nport = 1\n' >> "$_rt_cfg"
+    mcp_codex_set_top "$_rt_cfg" port 2
+    mcp_codex_set_top "$_rt_cfg" port 3
+    _rt_expect "set_top writes the first line" "port = 3" "$(head -1 "$_rt_cfg")"
+    _rt_expect "set_top keeps one top-level copy" 1 "$(grep -c '^port = 3$' "$_rt_cfg" || true)"
+    _rt_expect "set_top leaves table keys alone" 1 "$(grep -c '^port = 1$' "$_rt_cfg" || true)"
+
+    # Bearer-token resolution: env var first, then token file; absent
+    # file and empty field are failures the caller turns into skip/defer.
+    _rt_json="$_rt_home/token.json"
+    # Fixture values stay short (under check-secrets.sh's 8-char threshold)
+    # so the secret-shape rule never flags its own test data.
+    printf '{"apiKey": "kf1"}\n' > "$_rt_json"
+    _rt_expect "token from file" "kf1" "$(mcp_bearer_token RT_TOKEN "$_rt_json" apiKey)"
+    # shellcheck disable=SC2034 # used indirectly via ${!_env} in mcp_bearer_token
+    RT_TOKEN=key-from-env
+    _rt_expect "token from env var" "key-from-env" "$(mcp_bearer_token RT_TOKEN "" "")"
+    if mcp_bearer_token RT_TOKEN2 "$_rt_home/absent.json" apiKey; then
+        log_err "absent token file must fail"
+        exit 1
+    else
+        log_ok "absent token file fails"
+    fi
+    printf '{"apiKey": ""}\n' > "$_rt_json"
+    if mcp_bearer_token RT_TOKEN3 "$_rt_json" apiKey; then
+        log_err "empty token field must fail"
+        exit 1
+    else
+        log_ok "empty token field fails"
+    fi
+
+    # OAuth client fields: literal first, then env var; a named but
+    # empty env var defers.
+    _rt_expect "oauth value from literal" "lit" "$(mcp_oauth_value s lit RT_OAUTH)"
+    # shellcheck disable=SC2034 # used indirectly via ${!_env} in mcp_oauth_value
+    RT_OAUTH=from-env
+    _rt_expect "oauth value from env var" "from-env" "$(mcp_oauth_value s "" RT_OAUTH)"
+    _rt_expect "oauth value without source is empty" "" "$(mcp_oauth_value s "" "")"
+    if mcp_oauth_value s "" RT_OAUTH_UNSET >/dev/null; then
+        log_err "empty oauth env var must defer"
+        exit 1
+    else
+        log_ok "empty oauth env var defers"
+    fi
+
+    # ~/.env materialization is append-once; a hand-rotated value wins.
+    mcp_env_ensure "$_rt_home/env-file" RT_NAME key1
+    mcp_env_ensure "$_rt_home/env-file" RT_NAME key2
+    _rt_expect "env ensure is idempotent" "RT_NAME=key1" "$(grep '^RT_NAME=' "$_rt_home/env-file")"
+); then
+    log_ok "MCP registrar contract holds"
+else
+    log_err "MCP registrar contract broken"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 7. Env-file ensure-var contract (envfile.sh)
+# ---------------------------------------------------------------------------
+# envfile_ensure owns the ensure-var operation and its source priority:
+# call-site value, then shell env (explicit override), then the env
+# file, then warn. Round-trip every path under a sandboxed HOME —
+# envfile.sh derives the env-file path from $HOME at source time (the
+# session-log pattern), so the real ~/.env is never touched. The
+# subshell keeps the re-source and its writes contained.
+log_info "round-tripping env-file ensure-var contract..."
+if (
+    _rt_home="$(mktemp -d "${TMPDIR:-/tmp}/envfile-contract.XXXXXX")"
+    [ -n "$_rt_home" ] || exit 1
+    trap 'rm -rf "$_rt_home"' EXIT
+    HOME="$_rt_home"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/log.sh"
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/envfile.sh"
+
+    _rt_expect() {
+        # $1 = label, $2 = expected output, $3 = actual output.
+        if [ "$3" = "$2" ]; then
+            log_ok "$1"
+        else
+            log_err "$1: expected [$2], got [$3]"
+            exit 1
+        fi
+    }
+
+    _rt_target="$_rt_home/hermes.env"
+
+    # write: the call-site value lands in the env file, verbatim.
+    envfile_ensure RT_ONE "rt-one fix hint" "value-one" >/dev/null
+    _rt_expect "call-site value written verbatim" \
+        "RT_ONE=value-one" "$(head -1 "$HOME/.env")"
+
+    # present: already in the target — no second copy, no rewrite.
+    envfile_ensure RT_ONE "rt-one fix hint" "value-two" >/dev/null
+    _rt_expect "present is idempotent" \
+        "RT_ONE=value-one" "$(head -1 "$HOME/.env")"
+    _rt_expect "target stays single-line" \
+        "1" "$(wc -l < "$HOME/.env" | tr -d ' ')"
+
+    # read: the env file is the fallback source — its value crosses
+    # into another target (--in), like the Hermes profile .env.
+    envfile_ensure --in "$_rt_target" RT_ONE "rt-one fix hint" >/dev/null
+    _rt_expect "env-file value crosses into the --in target" \
+        "RT_ONE=value-one" "$(head -1 "$_rt_target")"
+
+    # override: the shell env beats the env file.
+    echo "RT_TWO=envfile-value" >> "$HOME/.env"
+    export RT_TWO=shell-value
+    envfile_ensure --in "$_rt_target" RT_TWO "rt-two fix hint" >/dev/null
+    unset RT_TWO
+    _rt_expect "shell env overrides the env file" \
+        "RT_TWO=shell-value" "$(grep '^RT_TWO=' "$_rt_target")"
+
+    # the call-site value beats the shell env — the authoritative-source
+    # semantics the 86 call site depends on.
+    export RT_FOUR=shell-value
+    envfile_ensure RT_FOUR "rt-four fix hint" "plugin-value" >/dev/null
+    unset RT_FOUR
+    _rt_expect "call-site value overrides the shell env" \
+        "RT_FOUR=plugin-value" "$(grep '^RT_FOUR=' "$HOME/.env")"
+
+    # absent: no value resolves anywhere — warn with the message, write
+    # nothing, return 0 (a warn must not kill the caller under set -e).
+    # The warn is asserted through the session log — log.sh's own read
+    # side, the same contract section 5 round-trips.
+    if envfile_ensure --in "$_rt_target" RT_THREE "rt-three fix hint" >/dev/null; then
+        log_ok "absent returns 0"
+    else
+        log_err "absent must return 0"
+        exit 1
+    fi
+    _rt_expect "absent warns with the call-site message" \
+        "warn rt-three fix hint" "$(session_read warn)"
+    _rt_expect "absent writes nothing" \
+        "" "$(grep '^RT_THREE=' "$_rt_target" || true)"
+); then
+    log_ok "env-file ensure-var contract holds"
+else
+    log_err "env-file ensure-var contract broken"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 8. Shared-function sourcing contract (rendered run scripts)
+# ---------------------------------------------------------------------------
+# A run script sources the defining file of every shared/ function its
+# call graph reaches — a called function's own calls count too
+# (mcp_bearer_resolve calls log_skip, so its callers need log.sh), but
+# sourcing a file alone requires nothing: bash needs the definition only
+# when the call happens. The graph is recomputed from the rendered script
+# every run, so a call site added later fails the build until its source
+# line follows. Rendering catches what CI cannot execute — guarded layers
+# never run in clean-install, so an undefined-function bug ships to the
+# first real machine otherwise (the 88-hermes envfile_ensure breakage).
+# Scope: chezmoi run scripts. scripts/*.sh are dev-run and shellchecked.
+log_info "checking shared-function sourcing in run scripts..."
+if command -v chezmoi >/dev/null 2>&1; then
+    _sc_config="$(mktemp)"
+    _sc_bdir="$(mktemp -d)"
+    _sc_cleanup() { rm -f "$_sc_config"; rm -rf "$_sc_bdir"; }
+    trap '_sc_cleanup' EXIT
+    printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" > "$_sc_config"
+
+    # Definition map: one "<function> <file>" line per shared function,
+    # each function's comment-stripped body cached for the closure walk.
+    _sc_defs=""
+    for _sc_f in chezmoi/shared/*.sh; do
+        while IFS= read -r _sc_fn; do
+            _sc_defs+="$_sc_fn $_sc_f"$'\n'
+            awk -v _hdr="$_sc_fn() {" '
+                $0 == _hdr { _in = 1; next }
+                _in && $0 == "}" { exit }
+                _in { print }
+            ' "$_sc_f" | grep -v '^[[:space:]]*#' > "$_sc_bdir/$_sc_fn"
+        done < <(grep -oE '^[a-zA-Z_][a-zA-Z0-9_]*\(\)' "$_sc_f" | tr -d '()')
+    done
+
+    _sc_nfail=0
+    while IFS= read -r _sc_tmpl; do
+        _sc_rendered="$(mktemp)"
+        if ! chezmoi execute-template --config "$_sc_config" --config-format toml \
+            < "$_sc_tmpl" > "$_sc_rendered" 2>/dev/null; then
+            log_err "cannot render: $_sc_tmpl"
+            _sc_nfail=1
+            rm -f "$_sc_rendered"
+            continue
+        fi
+        # Full-line comments stripped — a mention in a comment is not a call.
+        _sc_code="$(grep -v '^[[:space:]]*#' "$_sc_rendered")"
+        rm -f "$_sc_rendered"
+        # Call-graph closure: work starts as the script's own code and
+        # grows by each reached function's cached body until no new
+        # shared function matches; seen keeps the expanded functions.
+        # Sourcing a file alone requires nothing — the call decides.
+        _sc_work="$_sc_code"
+        _sc_seen=""
+        _sc_needed=""
+        _sc_changed=1
+        while (( _sc_changed )); do
+            _sc_changed=0
+            while IFS= read -r _sc_pair; do
+                [[ -n "$_sc_pair" ]] || continue
+                _sc_fn="${_sc_pair%% *}"
+                _sc_file="${_sc_pair#* }"
+                grep -qx "$_sc_fn" <<<"$_sc_seen" && continue
+                grep -qw "$_sc_fn" <<<"$_sc_work" || continue
+                _sc_seen+="$_sc_fn"$'\n'
+                _sc_work+="$(cat "$_sc_bdir/$_sc_fn")"$'\n'
+                _sc_def="$(basename "$_sc_file")"
+                grep -qx "$_sc_def" <<<"$_sc_needed" || _sc_needed+="$_sc_def"$'\n'
+                _sc_changed=1
+            done <<<"$_sc_defs"
+        done
+        while IFS= read -r _sc_def; do
+            [[ -n "$_sc_def" ]] || continue
+            grep -q "shared/$_sc_def" <<<"$_sc_code" && continue
+            log_err "$(basename "$_sc_tmpl") calls shared/$_sc_def functions without sourcing the file"
+            _sc_nfail=1
+        done <<<"$_sc_needed"
+    done < <(find chezmoi -maxdepth 1 -name 'run_*.sh.tmpl' | sort)
+
+    if [[ $_sc_nfail -eq 0 ]]; then
+        log_ok "run scripts source every shared function they call"
+    else
+        _fail=1
+    fi
+
+    _sc_cleanup
+    trap - EXIT
+    unset _sc_config _sc_cleanup _sc_defs _sc_nfail _sc_tmpl _sc_rendered \
+        _sc_code _sc_work _sc_seen _sc_needed _sc_changed _sc_def \
+        _sc_bdir _sc_fn _sc_file _sc_f _sc_pair
+else
+    log_warn "chezmoi not found — skipping sourcing contract"
+fi
+
+# ---------------------------------------------------------------------------
+# 9. Secret shapes (scripts/check-secrets.sh)
+# ---------------------------------------------------------------------------
+# Private-key blocks, known token shapes, secret-bearing JSON fields,
+# key-like filenames — the safety net behind dump.sh's secret-store
+# exclusion (the obsidian-local-rest-api data.json of 2026-12-06 shipped
+# exactly this way). Hits print file:line only, never the content, so
+# the check itself cannot leak what it detects.
+log_info "scanning for private keys and token shapes..."
+if ! bash "$REPO_ROOT/scripts/check-secrets.sh"; then
+    log_err "secret-shaped content found — see file:line above"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+if [[ $_fail -eq 0 ]]; then
+    log_ok "all checks passed"
+    exit 0
+else
+    log_err "some checks failed"
+    exit 1
+fi

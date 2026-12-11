@@ -15,11 +15,14 @@ jobs:
         run: |
           curl -fsLS get.chezmoi.io | sh
           install -m 755 bin/chezmoi /usr/local/bin/chezmoi
+          # The installer leaves bin/chezmoi in the workspace — dump.sh
+          # refuses a dirty worktree, so remove the artifact.
+          rm -rf bin
 
-      - name: chezmoi apply (role=work)
+      - name: chezmoi apply (identity=work)
         run: |
           mkdir -p "$HOME/.config/chezmoi"
-          printf 'sourceDir = "%s"\n[data]\nrole = "work"\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
+          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work"]\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
           chezmoi apply
 
       - name: Verify fish
@@ -41,16 +44,18 @@ jobs:
 
       - name: Dump round-trip (idempotency)
         run: |
-          # After apply, run dump.sh to regenerate manifests from observed state,
-          # then check git diff is empty (dump is idempotent). brew bundle dump
-          # may reorder lines or pick up CI-only packages — this is best-effort:
-          # a non-empty diff is reported as a warning, not a hard failure.
+          # After apply, run dump.sh to regenerate manifests from observed
+          # state, then check it committed nothing (dump is idempotent):
+          # drift lands on the dump branch, never on the worktree. brew
+          # bundle dump may reorder lines or pick up CI-only packages —
+          # this is best-effort: drift is a warning, not a hard failure.
           bash scripts/dump.sh || { echo "dump.sh failed"; exit 1; }
-          if git diff --quiet manifests/; then
-            echo "dump round-trip: manifests unchanged (idempotent)"
-          else
+          BRANCH="chore/dump-$(date +%F)"
+          if git rev-parse --verify "$BRANCH" >/dev/null 2>&1; then
             echo "::warning::dump.sh produced manifest drift — review the diff below"
-            git diff manifests/
+            git diff HEAD..."$BRANCH"
+          else
+            echo "dump round-trip: manifests unchanged (idempotent)"
           fi
 
       - name: Bootstrap completeness check
@@ -66,11 +71,14 @@ jobs:
         run: |
           curl -fsLS get.chezmoi.io | sh
           install -m 755 bin/chezmoi /usr/local/bin/chezmoi
+          # The installer leaves bin/chezmoi in the workspace — dump.sh
+          # refuses a dirty worktree, so remove the artifact.
+          rm -rf bin
 
-      - name: chezmoi apply (role=work)
+      - name: chezmoi apply (identity=work)
         run: |
           mkdir -p "$HOME/.config/chezmoi"
-          printf 'sourceDir = "%s"\n[data]\nrole = "work"\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
+          printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work"]\n' "$GITHUB_WORKSPACE" > "$HOME/.config/chezmoi/chezmoi.toml"
           chezmoi apply
 
       - name: Verify fish
@@ -93,9 +101,14 @@ jobs:
       - name: Dump round-trip (idempotency, hard-fatal)
         run: |
           # Scheduled run: dump drift is a hard failure — silently rotting
-          # manifests mean the dump/install cycle is broken.
+          # manifests mean the dump/install cycle is broken. Drift lands on
+          # the dump branch; its existence is the failure.
           bash scripts/dump.sh || { echo "dump.sh failed"; exit 1; }
-          git diff --exit-code manifests/
+          BRANCH="chore/dump-$(date +%F)"
+          if git rev-parse --verify "$BRANCH" >/dev/null 2>&1; then
+            git diff HEAD..."$BRANCH"
+            exit 1
+          fi
 
       - name: Bootstrap completeness check (hard-fatal)
         run: bash scripts/check-bootstrap.sh

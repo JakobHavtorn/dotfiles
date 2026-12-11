@@ -1,0 +1,84 @@
+{{- $ids := dig "identity_set" (list .identity) . -}}
+{{- $work := has "work" $ids -}}
+{
+  "$schema": "https://opencode.ai/config.json",
+{{- if $work }}
+  "providers": {
+    "corti": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "name": "Corti",
+      "settings": {
+        "baseURL": "{{ .coding_agents.corti.base_url }}",
+        "apiKey": "{env:CORTI_BEARER}"
+      }
+    }
+  },
+  "model": "corti/{{ .coding_agents.corti.default_model }}",
+{{- end }}
+  "permissions": [
+{{- range $i, $action := .coding_agents.notion.deny_wildcards }}
+    { "action": "notion_notion-{{ $action }}", "resource": "*", "effect": "deny" },
+{{- end }}
+{{- range $i, $action := .coding_agents.notion.deny_actions }}
+    { "action": "notion_notion-{{ $action }}", "resource": "*", "effect": "deny" }{{ if lt $i (sub (len $.coding_agents.notion.deny_actions) 1) }},{{ end }}
+{{- end }}
+  ],
+  "mcp": {
+    "servers": {
+{{- $first := true }}
+{{- range $name, $srv := .coding_agents.mcp.servers }}
+{{- if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}
+{{- $cmd := dig "command" "" $srv }}
+{{- $args := dig "args" (list) $srv }}
+{{- $oauth := dig "oauth" false $srv }}
+{{- $bearerEnv := dig "bearer_token_env" "" $srv }}
+{{- $clientIdEnv := dig "client_id_env" "" $srv }}
+{{- if $first }}{{ else }},{{ end }}
+{{- $first = false }}
+      "{{ $name }}": {
+{{- if $cmd }}
+        "type": "local",
+        "command": ["{{ $cmd }}"{{ range $arg := $args }}, "{{ $arg }}"{{ end }}],
+        "enabled": true
+{{- else }}
+        "type": "remote",
+        "url": "{{ $srv.url }}",
+{{- if or $oauth (not $bearerEnv) }}
+{{- if dig "oauth_client_id" "" $srv }}
+        "oauth": {
+          "client_id": "{{ $srv.oauth_client_id }}",
+          "scope": "{{ $srv.oauth_scope }}"
+        },
+{{- else if $clientIdEnv }}
+        "oauth": {
+          "client_id": "{env:{{ $clientIdEnv }}}",
+          "client_secret": "{env:{{ dig "client_secret_env" "" $srv }}}",
+          "scope": "{{ $srv.scope }}",
+          "callback_port": {{ $srv.callback_port }},
+          "redirect_uri": "{{ $srv.redirect_uri }}"
+        },
+{{- else }}
+        "oauth": {},
+{{- end }}
+{{- end }}
+{{- if $bearerEnv }}
+        "headers": {
+          "Authorization": "Bearer {env:{{ $bearerEnv }}}"
+        },
+{{- end }}
+        "disabled": false,
+        "timeout": { "catalog": 30000, "execution": 30000 }
+{{- end }}
+      }
+{{- end }}
+{{- end }}
+    }
+  },
+  "plugins": [
+    "@plannotator/opencode@latest",
+    "@cortexkit/aft-opencode@latest"
+  ],
+  "compaction": {
+    "auto": false
+  }
+}

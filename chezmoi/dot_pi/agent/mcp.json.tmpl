@@ -1,0 +1,47 @@
+{{- $ids := dig "identity_set" (list .identity) . -}}
+{
+  "mcpServers": {
+{{- $first := true }}
+{{- range $name, $srv := .coding_agents.mcp.servers }}
+{{- if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}
+{{- $cmd := dig "command" "" $srv }}
+{{- $args := dig "args" (list) $srv }}
+{{- $oauth := dig "oauth" false $srv }}
+{{- $bearerEnv := dig "bearer_token_env" "" $srv }}
+{{- if $first }}{{ else }},{{ end }}
+{{- $first = false }}
+    "{{ $name }}": {
+{{- if $cmd }}
+      "command": "{{ $cmd }}",
+      "args": [{{ range $i, $arg := $args }}"{{ $arg }}"{{ if lt $i (sub (len $args) 1) }}, {{ end }}{{ end }}]
+{{- else }}
+      "url": "{{ $srv.url }}"{{ if or $oauth $bearerEnv }},{{ end }}
+{{- if $oauth }}
+{{- if dig "oauth_client_id" "" $srv }}
+      "oauth": {
+        "clientId": "{{ $srv.oauth_client_id }}",
+        "scope": "{{ $srv.oauth_scope }}"
+      }{{ if $bearerEnv }},{{ end }}
+{{- else if dig "client_id_env" "" $srv }}
+      "oauth": {
+        "clientId": "{{ printf "${%s}" $srv.client_id_env }}",
+        "clientSecret": "{{ printf "${%s}" $srv.client_secret_env }}",
+        "scope": "{{ $srv.scope }}",
+        "callbackPort": {{ $srv.callback_port }},
+        "callbackUrl": "{{ $srv.redirect_uri }}"
+      }{{ if $bearerEnv }},{{ end }}
+{{- else }}
+      "oauth": {}{{ if $bearerEnv }},{{ end }}
+{{- end }}
+{{- end }}
+{{- if $bearerEnv }}
+      "headers": {
+        "Authorization": "Bearer {{ printf "${%s}" $bearerEnv }}"
+      }
+{{- end }}
+{{- end }}
+    }
+{{- end }}
+{{- end }}
+  }
+}

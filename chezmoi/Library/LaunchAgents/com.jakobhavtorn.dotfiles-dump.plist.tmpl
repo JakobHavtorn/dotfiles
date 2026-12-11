@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jakobhavtorn.dotfiles-dump</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>exec &gt;&gt; "$0" 2&gt;&amp;1; echo "--- dump $(date -Iseconds) ---"; {{ .chezmoi.sourceDir }}/../scripts/dump.sh &amp;&amp; {{ .chezmoi.sourceDir }}/../scripts/dump-pr.sh</string>
+        <string>{{ .chezmoi.homeDir }}/Library/Logs/dotfiles-dump.log</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>10</integer>
+    </dict>
+</dict>
+</plist>

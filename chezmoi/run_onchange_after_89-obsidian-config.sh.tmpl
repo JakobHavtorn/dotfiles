@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+{{- /* One render-time walk of the manifest tree drives both the trigger
+      fact and the install list: every captured file's relative path
+      enters $rels, and its content hash enters $tree. Excluded on
+      purpose, by name — dump.sh captures none of them: workspace.json
+      (volatile workspace state), main.js and styles.css (plugin
+      binaries; Obsidian downloads them when a plugin is installed). */ -}}
+{{- $excluded := list "workspace.json" "main.js" "styles.css" -}}
+{{- $manifestDir := printf "%s/manifests/obsidian" .chezmoi.sourceDir -}}
+{{- $rels := list -}}
+{{- $tree := "" -}}
+{{- range $f := glob (printf "%s/**" $manifestDir) -}}
+{{-   if and (not (stat $f).isDir) (not (has (base $f) $excluded)) -}}
+{{-     $rel := trimPrefix (printf "%s/" $manifestDir) $f -}}
+{{-     $rels = append $rels $rel -}}
+{{-     $tree = printf "%s%s %s\n" $tree $rel (include (printf "manifests/obsidian/%s" $rel) | sha256sum) -}}
+{{-   end -}}
+{{- end }}
+# run_onchange_after_89-obsidian-config.sh.tmpl
+#
+# Copies Obsidian vault config from manifests/obsidian/ into the live vault's
+# .obsidian/ directory. The manifest is dumped by scripts/dump.sh and
+# curated via PR review.
+#
+# Only runs on macOS (Obsidian is not on Linux). Skips in CI.
+#
+# The manifest tree defines itself: the walk above derives both the install
+# list and the tree fact from manifests/obsidian/, so whatever the dump
+# captures re-fires this layer and installs. No file list is maintained
+# here — the dump side's fixed list stays in dump.sh, where it is a
+# capture filter. Policy exclusions, by name (dump.sh captures none of
+# them):
+#   workspace.json — volatile workspace state, rewritten every session
+#   main.js, styles.css — plugin binaries; Obsidian downloads them when
+#     the plugin is installed
+#
+# manifest tree fact — flips when any captured file changes (content or set):
+#   {{ len $rels }} files, sha256 {{ sha256sum $tree }}
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+# presence fact — flips this script's content hash when the vault appears
+# (iCloud sync), so a guard-skip never permanently silences this layer:
+#   obsidian vault: {{ if stat (joinPath .chezmoi.homeDir "Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian") }}present{{ else }}absent{{ end }}
+# ── Guards ──────────────────────────────────────────────────────────────────
+
+if is_ci; then
+    log_skip "obsidian config (CI environment)"
+    exit 0
+fi
+
+if ! is_darwin; then
+    log_skip "obsidian config (not macOS)"
+    exit 0
+fi
+
+VAULT="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten"
+OBS_DIR="$VAULT/.obsidian"
+SRC="{{ .chezmoi.sourceDir }}/manifests/obsidian"
+
+if [ ! -d "$OBS_DIR" ]; then
+    log_skip "obsidian config (vault not found)"
+    exit 0
+fi
+
+if [ ! -d "$SRC" ]; then
+    log_skip "obsidian config (no manifest found)"
+    exit 0
+fi
+
+log_section "obsidian config"
+
+# ── Copy the captured config ──────────────────────────────────────────────────
+# One list, rendered from the same walk as the tree fact: top-level vault
+# configs and per-plugin config files in one pass. workspace.json and
+# plugin binaries are not in it, by the policy in the header.
+
+manifest_files=(
+{{- range $rel := $rels }}
+    "{{ $rel }}"
+{{- end }}
+)
+
+if [ "${#manifest_files[@]}" -eq 0 ]; then
+    log_skip "obsidian config (manifest tree has no files)"
+    exit 0
+fi
+
+for rel in "${manifest_files[@]}"; do
+    target="$OBS_DIR/$rel"
+    mkdir -p "$(dirname "$target")"
+    cp "$SRC/$rel" "$target" 2>&1 | log_tee
+    log_ok "copied $rel"
+done
+
+log_info "note: plugin binaries (main.js, styles.css) are not managed —"
+log_info "      install plugins via Obsidian → Settings → Community plugins"
