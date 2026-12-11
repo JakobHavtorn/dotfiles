@@ -2,6 +2,8 @@
 # Consumed by run_onchange_after_90-macos-defaults.sh.tmpl (writes) and scripts/dump.sh (reads+observes).
 # Lines: domain|key|value where value is the raw args to 'defaults write'.
 # e.g. NSGlobalDomain|AppleShowAllExtensions|-bool true
+# A 'currentHost:' prefix on the domain marks a ByHost default
+# (~/Library/Preferences/ByHost/<domain>.<hw-uuid>.plist) — read and written via 'defaults -currentHost'.
 # Edit this file to add/remove a managed default — both sides pick it up.
 NSGlobalDomain|AppleShowAllExtensions|-bool true
 com.apple.finder|ShowPathbar|-bool true
@@ -20,3 +22,13 @@ com.knollsoft.Rectangle|snapEdgeMarginTop|-int 5
 # Accessibility — scroll-gesture zoom (Ctrl+Scroll; Ctrl is the default modifier — no key set)
 com.apple.universalaccess|closeViewScrollWheelToggle|-bool true
 com.apple.universalaccess|closeViewDesiredZoomFactor|-float 2.047523021697998
+# Menubar clock — analog clock with seconds, day of week, AM/PM; no date.
+com.apple.menuextra.clock|IsAnalog|-bool true
+com.apple.menuextra.clock|ShowSeconds|-bool true
+com.apple.menuextra.clock|ShowDayOfWeek|-bool true
+com.apple.menuextra.clock|ShowAMPM|-bool true
+com.apple.menuextra.clock|ShowDate|-int 0
+com.apple.menuextra.clock|FlashDateSeparators|-bool false
+# Menubar Control Center items — battery percentage, weather (ByHost).
+currentHost:com.apple.controlcenter|BatteryShowPercentage|-bool true
+currentHost:com.apple.controlcenter|Weather|-int 2

@@ -33,8 +33,19 @@ while IFS='|' read -r domain key value; do
     # skip comments and blank lines
     [[ "$domain" =~ ^[[:space:]]*# ]] && continue
     [[ -z "$domain" ]] && continue
-    if _out="$(defaults write "$domain" "$key" $value 2>&1)"; then
-        log_info "defaults write $domain $key $value"
+
+    # 'currentHost:<domain>' marks a ByHost default (ByHost/<domain>.<hw-uuid>.plist);
+    # plain 'defaults write' writes the per-user plist and cannot reach it.
+    # ${_host_args[@]+"${_host_args[@]}"} keeps the expansion safe under 'set -u'
+    # on bash 3.2, where expanding an empty array is an unbound-variable error.
+    _host_args=()
+    if [[ "$domain" == currentHost:* ]]; then
+        _host_args=(-currentHost)
+        domain="${domain#currentHost:}"
+    fi
+
+    if _out="$(defaults ${_host_args[@]+"${_host_args[@]}"} write "$domain" "$key" $value 2>&1)"; then
+        log_info "defaults ${_host_args[@]+-currentHost }write $domain $key $value"
     else
         _want=""
         case "$value" in
@@ -42,7 +53,7 @@ while IFS='|' read -r domain key value; do
             "-bool false") _want="0" ;;
             -int*|-float*|-string*) _want="${value#-* }" ;;
         esac
-        _cur="$(defaults read "$domain" "$key" 2>/dev/null)" || _cur=""
+        _cur="$(defaults ${_host_args[@]+"${_host_args[@]}"} read "$domain" "$key" 2>/dev/null)" || _cur=""
         if [ -n "$_want" ] && [ "$_cur" = "$_want" ]; then
             log_info "defaults $domain $key already $_cur (write refused, value correct)"
         else
@@ -55,6 +66,10 @@ done < "$KEYS_FILE"
 # Apply changes
 killall Dock 2>/dev/null || true
 killall Finder 2>/dev/null || true
+# Menu bar hosts read their defaults at launch — restart them so the clock
+# and Control Center items pick up the writes without a re-login.
+killall SystemUIServer 2>/dev/null || true
+killall ControlCenter 2>/dev/null || true
 
 if [[ "$_failed" -eq 1 ]]; then
     log_err "some defaults failed — see warnings above; dump.sh reports the drift daily until fixed"
