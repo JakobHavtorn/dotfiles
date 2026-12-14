@@ -84,6 +84,8 @@ brew "shellcheck"
 brew "shfmt"
 # SOund eXchange: universal sound sample translator
 brew "sox"
+# Self-contained LaTeX engine based on XeTeX that fetches packages on demand
+brew "tectonic"
 # Terminal multiplexer
 brew "tmux"
 # Display directories as trees (with optional color/HTML output)
