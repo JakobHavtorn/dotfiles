@@ -22,8 +22,8 @@ MANIFEST="${MANIFEST:-"{{ .chezmoi.sourceDir }}/manifests/pipx.txt"}"
 # Interpreter for fresh installs. pipx defaults to the machine's Python; a
 # package that caps requires-python (markitdown: <3.15) then silently resolves
 # an ancient version instead of failing. --fetch-python missing has uv
-# (present on both platforms) install 3.13 when it is absent.
-PIPX_PYTHON="3.13"
+# (present on both platforms) install 3.14 when it is absent.
+PIPX_PYTHON="3.14"
 
 log_section "pipx packages"
 
