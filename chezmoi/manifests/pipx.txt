@@ -1,6 +1,6 @@
 # pipx install declaration — consumed by run_onchange_after_70-pipx.sh
 # Lines: 'name' or 'name|source'. Dumped from the venvs' pipx metadata
 # by scripts/dump.sh; lines starting with # are comments.
-huggingface-hub|huggingface-hub[cli]
+huggingface-hub
 markitdown|markitdown[docx,pdf,pptx,xls,xlsx]
 taxhelper|git+https://github.com/rasmusrbj/taxhelper.git
