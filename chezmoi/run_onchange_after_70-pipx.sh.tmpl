@@ -19,6 +19,12 @@ fi
 
 MANIFEST="${MANIFEST:-"{{ .chezmoi.sourceDir }}/manifests/pipx.txt"}"
 
+# Interpreter for fresh installs. pipx defaults to the machine's Python; a
+# package that caps requires-python (markitdown: <3.15) then silently resolves
+# an ancient version instead of failing. --fetch-python missing has uv
+# (present on both platforms) install 3.13 when it is absent.
+PIPX_PYTHON="3.13"
+
 log_section "pipx packages"
 
 # Install a single pipx package. Called by manifest_each with the
@@ -34,7 +40,8 @@ install_pipx_package() {
         # Non-fatal per entry, matching brew bundle: one failed entry never
         # halts the apply. The error logs to the session log, so the
         # bootstrap report replays it at the end of the apply.
-        log_run --non-fatal "$pkg" pipx install "$install_target"
+        log_run --non-fatal "$pkg" pipx install "$install_target" \
+            --python "$PIPX_PYTHON" --fetch-python missing
     fi
 }
 
