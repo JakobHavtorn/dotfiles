@@ -118,8 +118,6 @@ coding_agents:
         url: "https://mcp.incident.io/mcp"
         oauth: true
         identity: "work"
-      # Ashby ATS — remote MCP, Open Beta. An org admin must enable it under
-      # Admin → Organization Setup → Opt-In Features → MCP Server. OAuth per user.
       ashby:
         url: "https://mcp.ashbyhq.com/mcp/v1"
         oauth: true
