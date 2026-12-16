@@ -114,6 +114,10 @@ coding_agents:
       notion:
         url: "https://mcp.notion.com/mcp"
         oauth: true
+      incident-io:
+        url: "https://mcp.incident.io/mcp"
+        oauth: true
+        identity: "work"
       # Mintlify-hosted docs MCP — tools: search_corti_api_documentation,
       # query_docs_filesystem_corti_api_documentation. No auth.
       corti_docs:
