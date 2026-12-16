@@ -118,6 +118,10 @@ coding_agents:
         url: "https://mcp.incident.io/mcp"
         oauth: true
         identity: "work"
+      ashby:
+        url: "https://mcp.ashbyhq.com/mcp/v1"
+        oauth: true
+        identity: "work"
       # Mintlify-hosted docs MCP — tools: search_corti_api_documentation,
       # query_docs_filesystem_corti_api_documentation. No auth.
       corti_docs:
