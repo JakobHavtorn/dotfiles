@@ -114,10 +114,6 @@ coding_agents:
       notion:
         url: "https://mcp.notion.com/mcp"
         oauth: true
-      # incident.io hosted MCP (docs.incident.io/ai/remote-mcp): OAuth with
-      # automatic discovery, same flow as linear/notion. A connection lasts
-      # 28 days, then each harness prompts for browser re-approval. Corti
-      # workspace — work identity only.
       incident-io:
         url: "https://mcp.incident.io/mcp"
         oauth: true
