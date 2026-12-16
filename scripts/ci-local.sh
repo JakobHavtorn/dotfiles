@@ -238,12 +238,12 @@ if servers:
     _reg_calls() { # $1 harness, $2 rendered script → sorted "verb name" lines
         case "$1" in
             claude)
-                (grep -oE 'claude_(register_[a-z_]+|remove) "[a-z0-9_]+"' <<<"$2" || true) \
-                    | sed -E 's/^claude_register_[a-z_]+ "([a-z0-9_]+)"$/register \1/; s/^claude_remove "([a-z0-9_]+)"$/remove \1/' \
+                (grep -oE 'claude_(register_[a-z_]+|remove) "[a-z0-9_-]+"' <<<"$2" || true) \
+                    | sed -E 's/^claude_register_[a-z_]+ "([a-z0-9_-]+)"$/register \1/; s/^claude_remove "([a-z0-9_-]+)"$/remove \1/' \
                     | sort ;;
             codex)
-                (grep -oE 'mcp_codex_(upsert|remove) "\$CODEX_CONFIG" "[a-z0-9_]+"' <<<"$2" || true) \
-                    | sed -E 's/^mcp_codex_upsert "\$CODEX_CONFIG" "([a-z0-9_]+)"$/register \1/; s/^mcp_codex_remove "\$CODEX_CONFIG" "([a-z0-9_]+)"$/remove \1/' \
+                (grep -oE 'mcp_codex_(upsert|remove) "\$CODEX_CONFIG" "[a-z0-9_-]+"' <<<"$2" || true) \
+                    | sed -E 's/^mcp_codex_upsert "\$CODEX_CONFIG" "([a-z0-9_-]+)"$/register \1/; s/^mcp_codex_remove "\$CODEX_CONFIG" "([a-z0-9_-]+)"$/remove \1/' \
                     | sort ;;
         esac
     }
