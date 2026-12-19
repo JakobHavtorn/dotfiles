@@ -80,7 +80,9 @@ _head="$(git -C "$HOME_REPO_DIR" rev-parse HEAD)"
 _missing=0
 for _skill in "$HOME_REPO_DIR"/skills/*/; do
     [[ -f "$_skill/SKILL.md" ]] || continue
-    [[ -e "$SKILLS_STORE/$(basename "$_skill")" ]] || _missing=1
+    # The skills CLI installs under the frontmatter name, not the folder name.
+    _name="$(sed -n 's/^name:[[:space:]]*//p' "$_skill/SKILL.md" | head -n1 | tr -d "\"'")"
+    [[ -e "$SKILLS_STORE/${_name:-$(basename "$_skill")}" ]] || _missing=1
 done
 
 if [[ "$_missing" -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$_head" ]]; then
@@ -107,4 +109,4 @@ if log_run "install home skills" \
 else
     log_warn "home repo done (skills install failed — retries next apply)"
 fi
-unset _head _missing _skill
+unset _head _missing _skill _name
