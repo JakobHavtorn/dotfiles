@@ -163,7 +163,7 @@ The git clone of the agent-skills repo at `~/.agent-skills` — `run_after_30` s
 _Avoid_: skills store
 
 **home repo clone**:
-The git clone of the private Home Repo (JakobHavtorn/home) at `~/Documents/repos/home-personal` — a working repo, so `run_after_31` only fast-forwards a clean `main` and never resets it; its `skills/` install into the skills store via `npx skills add`. Personal identity only.
+The git clone of the private Home Repo (JakobHavtorn/home) at `~/Documents/repos/home-personal` — a working repo, so `run_after_31` only fast-forwards a clean `main` and never resets it; its `skills/` install into the skills store via `npx skills add`, and skills it no longer ships are removed via the global lock (`~/.agents/.skill-lock.json`). Personal identity only.
 _Avoid_: agent-skills clone
 
 **env file**:
