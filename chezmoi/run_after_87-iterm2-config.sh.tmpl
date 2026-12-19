@@ -2,12 +2,14 @@
 # run_after_87-iterm2-config.sh.tmpl
 set -euo pipefail
 source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/iterm2.sh"
 
 # Installs the iTerm2 settings manifest onto machines that have no iTerm2
-# settings yet. Runs every apply; the guard is the whole state check —
-# evaluated at execution time, so "delete the live plist and re-apply"
-# always works. A machine with existing settings is never overwritten —
-# it is the source of truth and dump.sh observes it.
+# settings yet, or only the stock ones that iTerm2 writes at first launch.
+# Runs every apply; the guard is the whole state check — evaluated at
+# execution time, so "delete the live plist and re-apply" always works.
+# A machine with customized settings is never overwritten — it is the
+# source of truth and dump.sh observes it.
 
 {{ if eq .chezmoi.os "darwin" -}}
 
@@ -21,13 +23,24 @@ if [ ! -f "$MANIFEST" ]; then
     exit 0
 fi
 
-if [ -f "$LIVE" ]; then
+# 19-macos-apps installs into ~/Applications when /Applications is read-only.
+SHIPPED="/Applications/iTerm.app/Contents/Resources/DefaultBookmark.plist"
+[ -f "$SHIPPED" ] || SHIPPED="$HOME/Applications/iTerm.app/Contents/Resources/DefaultBookmark.plist"
+
+if [ -f "$LIVE" ] && ! iterm2_is_stock "$LIVE" "$MANIFEST" "$SHIPPED"; then
     log_skip "iterm2 config (existing settings — dump.sh observes them; delete $LIVE and re-apply to reset to repo state)"
     exit 0
 fi
 
+# A running iTerm2 holds its profiles in memory and writes them back over
+# the import.
+if pgrep -xq -U "$(id -u)" iTerm2; then
+    log_defer "iterm2 settings — iTerm2 is running and would overwrite the import — quit iTerm2, then re-apply from Terminal.app"
+    exit 0
+fi
+
 defaults import com.googlecode.iterm2 "$MANIFEST" 2>&1 | log_tee
-log_ok "iterm2 settings installed — load on first iTerm2 launch"
+log_ok "iterm2 settings installed — load on next iTerm2 launch"
 
 {{ else -}}
 

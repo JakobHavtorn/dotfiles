@@ -6,5 +6,5 @@ This repo manages two kinds of config that flow in opposite directions. Authored
 
 - The dump pipeline is additive-only: deleting a manifest line never uninstalls anything. `brew bundle cleanup` runs as a dry-run report only, never automated.
 - A manifest is the allowlist: gone keys keep their last recorded value, so one machine's dump can never silently drop a setting another machine still has. New keys surface for deliberate addition.
-- Installers for observed state never overwrite what exists — iTerm2 and Karabiner install only where nothing is present. The live state is the source of truth; `dump.sh` observes it.
+- Installers for observed state never overwrite what exists — iTerm2 and Karabiner install only where nothing is present. iTerm2 writes a settings file at first launch, so its stock settings count as nothing present; one customized setting makes the live state win. The live state is the source of truth; `dump.sh` observes it.
 - Manifests are readable in git and never written to `$HOME`. Installation is one way: manifest → machine.

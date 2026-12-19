@@ -19,6 +19,9 @@
 #      idempotence, duplicate-table and subtable healing, top-level key
 #      set, bearer-token and OAuth client resolution
 #   7. Env-file ensure-var contract round-trip (envfile.sh)
+#   8. Shared-function sourcing contract for run scripts
+#   9. Secret-pattern scan (check-secrets.sh)
+#  10. iTerm2 stock-settings contract (iterm2.sh)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
 # and have side effects unsuitable for a live machine.
@@ -89,7 +92,7 @@ while IFS= read -r _f; do
     case "$_f" in
         # Sourced libraries: the caller sets -euo pipefail; a library
         # must not enable errexit mid-source.
-        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/mcp.sh|*/shared/envfile.sh) continue ;;
+        */shared/log.sh|*/shared/env.sh|*/shared/manifest.sh|*/shared/mcp.sh|*/shared/envfile.sh|*/shared/iterm2.sh) continue ;;
     esac
     if ! grep -q 'set -euo pipefail' "$_f"; then
         log_err "missing 'set -euo pipefail': $_f"
@@ -680,6 +683,86 @@ fi
 log_info "scanning for private keys and token shapes..."
 if ! bash "$REPO_ROOT/scripts/check-secrets.sh"; then
     log_err "secret-shaped content found — see file:line above"
+    _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 10. iTerm2 stock-settings contract (iterm2.sh)
+# ---------------------------------------------------------------------------
+# iterm2_is_stock decides whether 87-iterm2-config may replace the live
+# settings. A wrong "yes" destroys settings, so every kind of
+# customization must read as not stock. Fixtures are generated; the real
+# iTerm2 domain is never read.
+log_info "checking iterm2 stock-settings contract..."
+if (
+    _rt_dir="$(mktemp -d "${TMPDIR:-/tmp}/iterm2-contract.XXXXXX")"
+    [ -n "$_rt_dir" ] || exit 1
+    trap 'rm -rf "$_rt_dir"' EXIT
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/chezmoi/shared/iterm2.sh"
+
+    python3 - "$_rt_dir" <<'PY'
+import plistlib
+import sys
+
+shipped = {"Name": "Default", "Normal Font": "Monaco 12", "Terminal Type": "xterm"}
+stock = {**shipped, "Guid": "A", "Terminal Type": "xterm-256color", "Working Directory": "/Users/x"}
+
+
+def settings(*profiles, **extra):
+    return {"New Bookmarks": list(profiles), "Default Bookmark Guid": "A", "NoSyncX": 1, **extra}
+
+
+fixtures = {
+    "shipped": shipped,
+    "manifest": {"New Bookmarks": [], "Default Bookmark Guid": "B", "TabStyle": 1},
+    "stock": settings(stock),
+    "no-profiles": {"NoSyncX": 1},
+    "edited-profile": settings({**stock, "Normal Font": "Fira 14"}),
+    "extra-profile-key": settings({**stock, "Shortcut": "1"}),
+    "second-profile": settings(stock, {**stock, "Guid": "C"}),
+    "equal-tracked-setting": settings(stock, TabStyle=1),
+    "changed-tracked-setting": settings(stock, TabStyle=2),
+}
+for name, data in fixtures.items():
+    with open(f"{sys.argv[1]}/{name}.plist", "wb") as f:
+        plistlib.dump(data, f)
+PY
+
+    _rt_verdict() {
+        # $1 = live fixture, $2 = shipped fixture (default: shipped).
+        if iterm2_is_stock "$_rt_dir/$1.plist" "$_rt_dir/manifest.plist" "$_rt_dir/${2:-shipped}.plist"; then
+            echo stock
+        else
+            echo custom
+        fi
+    }
+    _rt_expect() {
+        # $1 = expected verdict, $2... = _rt_verdict arguments.
+        local _want="$1" _got
+        shift
+        _got="$(_rt_verdict "$@")"
+        if [ "$_got" = "$_want" ]; then
+            log_ok "$* is $_want"
+        else
+            log_err "$*: expected [$_want], got [$_got]"
+            exit 1
+        fi
+    }
+
+    _rt_expect stock stock
+    _rt_expect stock no-profiles
+    _rt_expect custom edited-profile
+    _rt_expect custom extra-profile-key
+    _rt_expect custom second-profile
+    _rt_expect stock equal-tracked-setting
+    _rt_expect custom changed-tracked-setting
+    _rt_expect custom missing-live-file
+    _rt_expect custom stock missing-shipped-file
+); then
+    log_ok "iterm2 stock-settings contract holds"
+else
+    log_err "iterm2 stock-settings contract broken"
     _fail=1
 fi
 

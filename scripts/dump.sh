@@ -248,8 +248,8 @@ dump_obsidian() {
 # and junk classes — NoSync* (incl. search history — the known leak
 # class), NS*/SU*/kCPK*/PM* (AppKit, Sparkle, color/print panels), window
 # arrangements, command-palette favorites, version stamps, folder-mode
-# pointers. The install side (run_onchange_after_87-iterm2-config)
-# imports the manifest only on machines with no settings yet; dump is
+# pointers. The install side (run_after_87-iterm2-config)
+# imports the manifest only on machines with no or stock settings; dump is
 # the source of truth here.
 # ---------------------------------------------------------------------------
 dump_iterm2() {
