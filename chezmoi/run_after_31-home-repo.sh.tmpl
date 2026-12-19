@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# run_after_31-home-repo.sh.tmpl
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+# Clone the Home Repo (JakobHavtorn/home) and install its skills into the
+# skills store via the `skills` CLI — the install path the Home Repo's own
+# README documents. Personal identity only.
+#
+# Runs on every apply, guard-first:
+# - The Home Repo is a working repo, not a distribution: unlike the
+#   agent-skills clone it is never reset. It fast-forwards only when it sits
+#   on a clean main; any local work leaves it untouched.
+# - The skills install re-runs only when the clone's HEAD differs from the
+#   last installed one, or one of its skills is missing from the store, so a
+#   settled machine pays a git fetch and a stat per skill.
+# - Skills deleted or renamed in the repo are removed from the store: the
+#   skills CLI's global lock records each skill's source, so entries from
+#   this clone that it no longer ships get `skills remove -g`.
+# The repo is private: the clone goes over SSH and needs the seeded GitHub
+# key (run_after_06). Every failure is non-fatal.
+
+HOME_REPO_DIR="${HOME_REPO_DIR:-$HOME/Documents/repos/home-personal}"
+HOME_REPO_URL="git@github.com:JakobHavtorn/home.git"
+SKILLS_STORE="$HOME/.agents/skills"
+SKILL_LOCK="$HOME/.agents/.skill-lock.json"
+STAMP="$HOME/.local/state/dotfiles/home-skills.sha"
+
+{{ $ids := dig "identity_set" (list .identity) . -}}
+{{ if not (has "personal" $ids) -}}
+log_skip "home repo (personal identity only)"
+exit 0
+{{ end -}}
+
+if is_ci; then
+    log_skip "home repo (CI environment)"
+    exit 0
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+    log_warn "git not found — skipping home repo"
+    exit 0
+fi
+
+log_section "home repo"
+
+# No interactive prompts: credential and host-key prompts fail fast.
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+
+if [[ -d "$HOME_REPO_DIR/.git" ]]; then
+    _branch="$(git -C "$HOME_REPO_DIR" symbolic-ref --short -q HEAD || true)"
+    if [[ "$_branch" != "main" ]]; then
+        log_skip "home repo update (on '${_branch:-detached HEAD}', not main)"
+    elif [[ -n "$(git -C "$HOME_REPO_DIR" status --porcelain)" ]]; then
+        log_skip "home repo update (uncommitted changes)"
+    else
+        log_run --non-fatal "home repo update" \
+            git -C "$HOME_REPO_DIR" pull --ff-only --quiet origin main
+    fi
+    unset _branch
+elif [[ ! -f "$HOME/.ssh/id_github" ]]; then
+    # run_after_98 probes the key and the clone and records the defer.
+    log_skip "home repo clone (no GitHub SSH key yet)"
+    exit 0
+else
+    mkdir -p "$(dirname "$HOME_REPO_DIR")"
+    if ! log_run "home repo clone to $HOME_REPO_DIR" \
+            git clone --quiet "$HOME_REPO_URL" "$HOME_REPO_DIR"; then
+        log_info "bootstrap continues without the home repo"
+        exit 0
+    fi
+fi
+
+# ── Skills ───────────────────────────────────────────────────────────────────
+
+if [[ ! -d "$HOME_REPO_DIR/skills" ]]; then
+    log_skip "home skills (repo has no skills/)"
+    exit 0
+fi
+
+_head="$(git -C "$HOME_REPO_DIR" rev-parse HEAD)"
+_names=()
+_missing=0
+for _skill in "$HOME_REPO_DIR"/skills/*/; do
+    [[ -f "$_skill/SKILL.md" ]] || continue
+    # The skills CLI installs under the frontmatter name, not the folder name.
+    _name="$(sed -n 's/^name:[[:space:]]*//p' "$_skill/SKILL.md" | head -n1 | tr -d "\"'")"
+    _name="${_name:-$(basename "$_skill")}"
+    _names+=("$_name")
+    [[ -e "$SKILLS_STORE/$_name" ]] || _missing=1
+done
+
+if [[ "$_missing" -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$_head" ]]; then
+    log_ok "home skills (all current)"
+    exit 0
+fi
+
+if ! command -v npx >/dev/null 2>&1; then
+    # run_after_98 probes npx and records the defer.
+    log_skip "home skills (npx not installed)"
+    exit 0
+fi
+
+# npx --yes: auto-confirm installing the skills package on first run.
+# skills -y: skip the skills CLI confirmation prompt.
+# </dev/null: fail-fast on any unexpected interactive prompt.
+# Fatal form inside `if`: the stamp is written only on success, so a failed
+# step retries on the next apply; the failure itself stays non-fatal.
+_ok=1
+log_run "install home skills" \
+    npx --yes skills@latest add "$HOME_REPO_DIR" -g -y </dev/null || _ok=0
+
+# Prune: the skills CLI has no global prune for local-path sources
+# (`update --prune` is project-only), so remove the lock entries whose
+# source is this clone and whose skill the clone no longer ships. Only
+# this clone's entries are candidates — skills from any other source
+# (agent-skills, archify, taxhelper) are never touched.
+if [[ "$_ok" -eq 1 && -f "$SKILL_LOCK" ]]; then
+    _stale="$(node -e '
+        const [lock, src, ...keep] = process.argv.slice(1);
+        const skills = JSON.parse(require("fs").readFileSync(lock, "utf8")).skills || {};
+        for (const [name, e] of Object.entries(skills))
+            if (e.source === src && !keep.includes(name)) console.log(name);
+    ' "$SKILL_LOCK" "$HOME_REPO_DIR" "${_names[@]}")" || _stale=""
+    if [[ -n "$_stale" ]]; then
+        mapfile -t _stale_list <<< "$_stale"
+        log_run "remove home skills gone from the repo: ${_stale_list[*]}" \
+            npx --yes skills@latest remove -g -y "${_stale_list[@]}" </dev/null || _ok=0
+    fi
+fi
+
+if [[ "$_ok" -eq 1 ]]; then
+    mkdir -p "$(dirname "$STAMP")"
+    printf '%s\n' "$_head" > "$STAMP"
+    log_ok "home repo done"
+else
+    log_warn "home repo done (skills sync failed — retries next apply)"
+fi
+unset _head _names _missing _skill _name _ok _stale _stale_list
