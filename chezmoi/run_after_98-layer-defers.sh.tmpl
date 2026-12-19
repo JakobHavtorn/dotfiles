@@ -70,6 +70,7 @@ _has() { command -v "$1" >/dev/null 2>&1; }
     (dict "tool" "uv" "fix" "uv — brew (darwin) or remote-tools (linux) — re-apply once present")
     (dict "probe" "! _has fish || fish -c 'type -q omf' >/dev/null 2>&1" "fix" "oh-my-fish — re-runs once fish is present (run_onchange_after_60)")
     (dict "file" "$HOME/.ssh/id_github" "fix" "github ssh key — re-apply in a terminal, or run scripts/seed-github-ssh.sh")
+    (dict "dir" "${HOME_REPO_DIR:-$HOME/Documents/repos/home-personal}/.git" "fix" "home repo — private, clones over SSH: seed the github ssh key, then re-apply (run_after_31)" "identity" "personal")
     (dict "probe" "[ -f \"$HOME/.env\" ] && grep -q '^CORTI_BEARER=' \"$HOME/.env\" 2>/dev/null" "fix" "CORTI_BEARER — add to ~/.env, then re-apply and restart the opencode service — the models wiring re-runs once the bearer is present; a service started before it keeps a stale environment")
     (dict "cask" "slack" "app" "Slack.app" "os" "darwin")
     (dict "cask" "obsidian" "app" "Obsidian.app" "os" "darwin")

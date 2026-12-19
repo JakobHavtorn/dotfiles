@@ -12,7 +12,7 @@ IDENTITY=work sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init
 
 Without `IDENTITY`, you'll be prompted for a machine identity: `work`, `personal`, or several comma-separated (`work,personal`). To change identity later, re-run `chezmoi init` with `IDENTITY` set.
 
-agent-skills is public too, so its clone — skills for every harness — succeeds without credentials during the apply. Add `--ssh` to bootstrap over SSH instead; that path needs the key seeded first (below).
+agent-skills is public too, so its clone — skills for every harness — succeeds without credentials during the apply. The private Home Repo (personal identity) is the exception: it clones over SSH once the GitHub key is seeded, and installs its skills on the next apply after that. Add `--ssh` to bootstrap over SSH instead; that path needs the key seeded first (below).
 
 ### Before, during, and after the run
 

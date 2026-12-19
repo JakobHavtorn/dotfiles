@@ -162,6 +162,10 @@ _Avoid_: universal store, shared skills dir, agent-skills clone
 The git clone of the agent-skills repo at `~/.agent-skills` — `run_after_30` syncs it to `origin/main` on every apply, and `skillctl link` links its skills into each harness.
 _Avoid_: skills store
 
+**home repo clone**:
+The git clone of the private Home Repo (JakobHavtorn/home) at `~/Documents/repos/home-personal` — a working repo, so `run_after_31` only fast-forwards a clean `main` and never resets it; its `skills/` install into the skills store via `npx skills add`. Personal identity only.
+_Avoid_: agent-skills clone
+
 **env file**:
 The user-level secrets store at `~/.env` — one `NAME=value` per line, loaded by fish at shell start, read by bearer probes, written by `envfile_ensure` call sites.
 _Avoid_: .env file, secrets file
