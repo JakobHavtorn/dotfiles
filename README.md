@@ -132,7 +132,8 @@ This bites everyone exactly once.
 ## Brew repair
 
 When the apply log reports failed entries inside `20-brew-bundle` (non-fatal), or the daily dump reports
-`brew bundle check` failing, repair by hand. `brew update` alone does not fix
+`brew bundle check` failing, re-apply first: every apply retries missing
+entries. Repair by hand when an entry keeps failing. `brew update` alone does not fix
 it. The two failure classes previously seen:
 
 1. **Stale keg-tab metadata** — `brew bundle check --verbose` shows circular

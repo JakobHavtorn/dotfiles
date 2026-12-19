@@ -96,6 +96,10 @@ _Avoid_: retry, back-fill
 To place one prerequisite before the repo exists on a machine. The SSH seeder runs pre-clone via curl and byte-matches what chezmoi manages, so the first apply converges with no diff.
 _Avoid_: preinstall, bootstrap
 
+**stock settings**:
+The settings an app writes by itself at first launch, before the user customizes anything. An installer may replace them; it never replaces customized settings.
+_Avoid_: default settings, factory settings
+
 ### Facts
 
 **fact**:
