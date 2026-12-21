@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# run_after_31-personal-home-skills.sh.tmpl
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+# Sync user-level skills from the personal Home Repo (JakobHavtorn/home)
+# through the vercel-labs skills CLI, then mirror the universal skill store
+# into the harnesses the CLI does not detect (codex, omp, pi). The team Home
+# Repo (corticph/speech-recognition-home) stays out: its skills are optional
+# per teammate and load in sessions started in that repo.
+# Runs on every chezmoi apply — idempotent. Non-fatal: a failed refresh
+# keeps the installed copies; offline machines are never blocked.
+
+log_section "personal home skills"
+
+if is_ci; then
+    log_skip "personal home skills (CI environment)"
+    exit 0
+fi
+
+if ! command -v npx >/dev/null 2>&1; then
+    log_warn "npx not found — skipping personal home skills"
+    exit 0
+fi
+
+# Seed on first run, refresh after. The lock (~/.agents/.skill-lock.json)
+# tracks the Git sources and the agent set; --discover installs new skills
+# added to the Home Repo since the last apply.
+if [[ ! -f "$HOME/.agents/.skill-lock.json" ]]; then
+    log_run --non-fatal "seed personal home skills" npx -y skills add JakobHavtorn/home -g -a '*' -y
+else
+    log_run --non-fatal "refresh personal home skills" npx -y skills update -g --discover -y
+fi
+
+# Mirror the universal skill store into the harnesses the CLI does not
+# detect. ln -sfn is idempotent. The links stay current because they point
+# into the store that the refresh above updates.
+_store="$HOME/.agents/skills"
+if [[ -d "$_store" ]]; then
+    for _skill_dir in "$_store"/*/; do
+        [[ -d "$_skill_dir" ]] || continue
+        _skill="$(basename "$_skill_dir")"
+        for _harness in "$HOME/.codex/skills" "$HOME/.omp/agent/skills" "$HOME/.pi/agent/skills"; do
+            if [[ -d "$_harness" ]]; then
+                ln -sfn "$_skill_dir" "$_harness/$_skill"
+            fi
+        done
+    done
+    log_ok "mirrored personal home skills into undetected harnesses"
+else
+    log_warn "skill store missing — nothing to mirror"
+fi
+unset _store _skill_dir _skill _harness
