@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
 # run_after_32-harness-profiles.sh.tmpl
 #
-# Config-dir layer for harness profiles. For every active non-default
-# profile (resolved by .chezmoitemplates/harness-profiles), creates the
-# profile's config dir and symlinks the adapter's shared items to the
-# harness's default config dir. skillctl link (run_after_30) and herdr keep
-# writing to the default dir; the links carry their changes into every
-# profile. Login, MCP registrations, sessions, and history stay per
-# profile.
-#
-# Runs on every apply — guard-first and idempotent: a settled machine only
-# tests links. A harness whose default dir is absent is not in use here,
-# so its profiles are skipped. A real file where a link belongs (Claude
-# Code can replace a symlinked settings.json when it saves) is never
-# overwritten; run_after_98-layer-defers probes for it and reports the fix.
-# Removing a profile from the data leaves its dir and login in place —
-# deleting them is manual (README "Harness profiles").
+# Creates each harness profile dir and symlinks the shared items to the
+# default dir. Never overwrites a real file; run_after_98 reports those.
 set -euo pipefail
 source "{{ .chezmoi.sourceDir }}/shared/log.sh"
 source "{{ .chezmoi.sourceDir }}/shared/env.sh"
@@ -25,10 +12,7 @@ if is_ci; then
     exit 0
 fi
 
-# profile_link <harness> <profile> <default dir> <profile dir> <shared item>...
-#   Creates the profile dir and links each shared item that exists in the
-#   default dir. Existing links are refreshed; real files are left alone.
-profile_link() {
+profile_link() { # $1 harness, $2 profile, $3 default dir, $4 profile dir, rest: shared items
     local _harness="$1" _profile="$2" _src_dir="$3" _dst_dir="$4" _item
     shift 4
     if [[ ! -d "$_src_dir" ]]; then

@@ -159,7 +159,7 @@ A coding-agent tool this repo wires models, plugins, and MCP servers into: openc
 _Avoid_: client, IDE
 
 **harness profile**:
-A second config dir for a harness whose login is tied to its config dir (Claude Code, Codex), named `~/.<harness>-<profile>` and launched as `<harness>-<profile>`. It serves one identity, and is active only when that identity is in the identity set and is not the primary identity. The harness's own config dir is the default profile. Resolution lives in `.chezmoitemplates/harness-profiles`.
+A second harness config dir (`~/.<harness>-<profile>`) with its own login, for a non-primary active identity. Launched as `<harness>-<profile>`.
 _Avoid_: account, identity
 
 **skills store**:

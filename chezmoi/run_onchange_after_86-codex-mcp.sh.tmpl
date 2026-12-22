@@ -15,11 +15,7 @@
 # is written into config.toml (never tracked in git). Codex's OAuth
 # callback is global, not per server: a server's fixed callback_port and
 # redirect_uri become mcp_oauth_callback_port / mcp_oauth_callback_url.
-# With harness profiles (.chezmoitemplates/harness-profiles), the
-# registrations run once per profile against that profile's config.toml
-# (CODEX_HOME), and each profile gets the servers of the identities it
-# serves. A profile whose dir is absent is skipped; run_after_32 creates
-# profile dirs when ~/.codex exists.
+# Runs once per harness profile.
 #
 # Re-runs when this script or the chezmoidata source changes:
 # chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
@@ -72,10 +68,7 @@ print("\n".join(lines))
 ' "$1" "$2" "$_client_id" "$_secret" "$6"
 }
 
-# codex_profile_block <name> <config dir relative to $HOME>
-#   Points CODEX_CONFIG at one profile's config.toml, or returns 1 when the
-#   profile dir is absent so its block is skipped.
-codex_profile_block() {
+codex_profile_block() { # $1 name, $2 dir under $HOME
     if [[ ! -d "$HOME/$2" ]]; then
         log_skip "codex mcp registrar, $1 profile (~/$2 not found)"
         return 1
@@ -84,7 +77,7 @@ codex_profile_block() {
     log_info "codex profile: $1"
 }
 
-# ── registrations generated from the server list, once per profile ───────────
+# ── registrations generated from the server list ─────────────────────────────
 {{- range $p := includeTemplate "harness-profiles" (dict "harness" "codex" "data" .) | fromJson }}
 
 # ── profile: {{ $p.name }}

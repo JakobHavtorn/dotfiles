@@ -120,8 +120,7 @@ if command -v chezmoi >/dev/null 2>&1; then
         # $1: identity case, $2: config output path.
         # work: no identity_set — exercises the dig fallback for configs
         # written before identity_set existed. personal/dual: current
-        # format; dual is IDENTITY="work,personal" with work primary;
-        # dual-codex adds a codex harness profile.
+        # format; dual is IDENTITY="work,personal" with work primary.
         case "$1" in
             work)
                 printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" ;;
@@ -130,9 +129,7 @@ if command -v chezmoi >/dev/null 2>&1; then
             dual)
                 printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n' "$REPO_ROOT" ;;
             dual-codex)
-                # dual plus a codex personal profile: config data overrides
-                # .chezmoidata.yaml, so every profile adapter is exercised
-                # even while no shipped profile lists codex.
+                # Config data overrides .chezmoidata.yaml: tests the codex adapter.
                 printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n[data.coding_agents.profiles.personal]\nidentity = "personal"\nharnesses = ["claude", "codex"]\n' "$REPO_ROOT" ;;
         esac > "$2"
     }
@@ -233,11 +230,9 @@ if servers:
     done
 
     # Registrar parity — every server in the list appears in each
-    # harness's rendered registrar script with the right verb, once per
+    # harness's rendered registrar script with the right verb, per
     # harness profile: register where the profile serves the server's
-    # identity, remove elsewhere. A registration the data does not ask for
-    # fails too. Both directions, per identity case. Profiles come from the
-    # harness-profiles partial — the same resolution the scripts render.
+    # identity, remove elsewhere. Both directions, per identity case.
     _reg_calls_tmpl='{{ range $p := includeTemplate "harness-profiles" (dict "harness" (env "_REG_HARNESS") "data" .) | fromJson }}{{ range $n, $s := $.coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $p.ids) }}{{ $p.name }} register {{ $n }}
 {{ else }}{{ $p.name }} remove {{ $n }}
 {{ end }}{{ end }}{{ end }}'
@@ -288,9 +283,7 @@ if servers:
         fi
     done
 
-    # Profile scoping — each identity's servers land in exactly one profile
-    # per harness, and the fish launcher defines a function for exactly the
-    # active non-default profiles.
+    # Fish launchers match the active non-default profiles.
     _prof_tmpl='{{ range $h, $_ := .coding_agents.profile_harnesses }}{{ range $p := includeTemplate "harness-profiles" (dict "harness" $h "data" $) | fromJson }}{{ if not $p.default }}{{ $h }}-{{ $p.name }}
 {{ end }}{{ end }}{{ end }}'
     for _case in work personal dual dual-codex; do

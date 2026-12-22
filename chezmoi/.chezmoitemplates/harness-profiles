@@ -1,32 +1,8 @@
 {{/*
-harness-profiles — the single authored origin of harness profile
-resolution. Renders, as JSON, the profiles one harness has on this
-machine; consumers parse it with fromJson:
-
-    {{ $profiles := includeTemplate "harness-profiles" (dict "harness" "claude" "data" .) | fromJson }}
-
-Each entry:
-  name     "default" or the profile name from coding_agents.profiles
-  default  true for the harness's own config dir (~/.claude, ~/.codex)
-  dir      config dir relative to $HOME: the adapter's default_dir for
-           the default profile, "<default_dir>-<name>" for the others
-  dir_env  the env var that selects the config dir (CLAUDE_CONFIG_DIR)
-  ids      the identities whose MCP servers this profile registers
-
-Activation rule (GLOSSARY.md "harness profile"): a profile is active when
-its identity is in the identity set, it is not the primary identity (the
-default profile already serves the primary), and it lists the harness.
-The default profile always exists and serves every active identity that
-no active profile of this harness covers. Each identity's MCP servers
-therefore land in exactly one profile per harness.
-
-Keys:
-  harness — adapter name under coding_agents.profile_harnesses
-  data    — the template root context (.)
-
-The default profile comes first, then profiles in name order. Whitespace
-is owned here: the output is one JSON array with no surrounding
-whitespace.
+Active profiles of one harness as JSON, default first:
+  includeTemplate "harness-profiles" (dict "harness" "claude" "data" .) | fromJson
+A profile is active when its identity is active but not primary. The
+default profile serves every identity no active profile covers.
 */}}
 {{- $d := .data -}}
 {{- $adapter := index $d.coding_agents.profile_harnesses .harness -}}

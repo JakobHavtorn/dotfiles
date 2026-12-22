@@ -15,9 +15,6 @@
 # machine state only — a layer that runs and fails records
 # warn/error itself.
 #
-# Harness profile link probes are generated from coding_agents.profiles
-# (one per shared item of each active profile), not listed in $raw.
-#
 # Entry fields — probe sources are mutually exclusive, first match wins:
 #   probe    raw bash condition; succeeds when the precondition holds
 #   app      cask .app bundle: checks /Applications and ~/Applications;
@@ -82,10 +79,7 @@ _has() { command -v "$1" >/dev/null 2>&1; }
     (dict "cask" "font-fira-code-nerd-font" "file" "$HOME/Library/Fonts/FiraCodeNerdFontMono-Regular.ttf" "fix" "fira code nerd font mono — brew bundle font cask; when installed but invisible to the font picker, a reboot re-registers" "os" "darwin")
     (dict "dir" "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian" "fix" "obsidian vault — sign into iCloud, let the vault sync, then re-apply" "os" "darwin")
 }}
-{{- /* Harness profiles: one probe per shared item of every active
-     non-default profile. run_after_32 never overwrites a real file where a
-     link belongs, so a harness that replaced its link (Claude Code saving
-     settings.json) is reported here. */ -}}
+{{- /* Harness profiles: a shared item replaced by a real file. */ -}}
 {{- range $harness, $adapter := .coding_agents.profile_harnesses -}}
 {{-   range $p := includeTemplate "harness-profiles" (dict "harness" $harness "data" $) | fromJson -}}
 {{-     if not $p.default -}}

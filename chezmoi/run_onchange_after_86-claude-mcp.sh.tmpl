@@ -6,12 +6,7 @@
 # registration goes through `claude mcp` at user scope, the one place that
 # knows Claude Code's MCP format. Every server in the list is registered
 # on machines where its identity is active, and loses its registration
-# elsewhere. With harness profiles (.chezmoitemplates/harness-profiles),
-# the registrations run once per profile: CLAUDE_CONFIG_DIR selects the
-# profile's ~/.claude.json, and each profile gets the servers of the
-# identities it serves. The default profile runs with CLAUDE_CONFIG_DIR
-# unset — setting it, even to ~/.claude, moves Claude Code's global config
-# and login. Servers with a pre-registered OAuth client (static or env
+# elsewhere. Runs once per harness profile. Servers with a pre-registered OAuth client (static or env
 # client id, scope, fixed callback port) register through add-json; the
 # client secret goes to `claude mcp`, which keeps it in the OS keychain.
 #
@@ -119,11 +114,10 @@ claude_register_stdio() { # $1 server, $2 command, rest: args
     fi
 }
 
-# claude_profile <name> <config dir relative to $HOME, empty for default>
-#   Points the following claude mcp calls at one profile's config dir.
-claude_profile() {
+claude_profile() { # $1 name, $2 dir under $HOME ("" for default)
     CLAUDE_PROFILE="$1"
     if [[ -z "$2" ]]; then
+        # Set even to ~/.claude, the var moves Claude Code's login and config.
         unset CLAUDE_CONFIG_DIR
     else
         export CLAUDE_CONFIG_DIR="$HOME/$2"
@@ -131,7 +125,7 @@ claude_profile() {
     fi
 }
 
-# ── registrations generated from the server list, once per profile ───────────
+# ── registrations generated from the server list ──────────────────────────────
 {{- range $p := includeTemplate "harness-profiles" (dict "harness" "claude" "data" .) | fromJson }}
 
 # ── profile: {{ $p.name }}

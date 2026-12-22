@@ -142,29 +142,14 @@ coding_agents:
         args: ["handle-mcp@latest"]
         identity: "personal"
 
-  # Harness profiles — a second config dir, and so a second login, for a
-  # harness whose login is tied to its config dir. Each profile serves one
-  # identity and lists the harnesses it applies to. Resolution lives in
-  # .chezmoitemplates/harness-profiles: a profile is active only when its
-  # identity is in the identity set and is not the primary identity, so a
-  # single-identity machine never gets one. Consumers: the fish launcher
-  # (dot_config/fish/conf.d/harness-profiles.fish.tmpl), the config-dir
-  # layer (run_after_32-harness-profiles), the claude and codex MCP
-  # registrars, and the layer-defers probes.
-  #   identity   the identity whose account and MCP servers the profile serves
-  #   harnesses  adapter names under profile_harnesses
+  # Harness profiles: a second config dir (and login) per identity.
+  # Resolved by .chezmoitemplates/harness-profiles.
   profiles:
     personal:
       identity: "personal"
       harnesses: [claude]
 
-  # Profile adapters — one per harness that supports profiles.
-  #   default_dir  the harness config dir relative to $HOME; a profile's
-  #                dir is "<default_dir>-<profile>"
-  #   dir_env      the env var that points the harness at a config dir
-  #   shared       items symlinked from the default dir into each profile
-  #                dir; everything else (login, MCP registrations, sessions,
-  #                history) stays per profile
+  # shared: items symlinked from default_dir into each profile dir.
   profile_harnesses:
     claude:
       default_dir: ".claude"
