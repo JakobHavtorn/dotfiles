@@ -37,7 +37,7 @@
 # this file for work/personal/dual, so drift fails lint before it
 # reaches a machine. The cask token → .app bundle name mapping stays
 # explicit in each entry because it is not mechanically derivable
-# (hermes-desktop → Hermes.app); the cask field ties each probe to
+# (hermes-desktop → Hermes Agent.app); the cask field ties each probe to
 # its Brewfile line.
 #
 # The probes run with env.sh's PATH corrections, like the layer scripts
@@ -75,7 +75,7 @@ _has() { command -v "$1" >/dev/null 2>&1; }
     (dict "cask" "slack" "app" "Slack.app" "os" "darwin")
     (dict "cask" "obsidian" "app" "Obsidian.app" "os" "darwin")
     (dict "cask" "zotero" "app" "Zotero.app" "os" "darwin")
-    (dict "cask" "hermes-desktop" "app" "Hermes.app" "os" "darwin")
+    (dict "cask" "hermes-desktop" "app" "Hermes Agent.app" "os" "darwin")
     (dict "cask" "font-fira-code-nerd-font" "file" "$HOME/Library/Fonts/FiraCodeNerdFontMono-Regular.ttf" "fix" "fira code nerd font mono — brew bundle font cask; when installed but invisible to the font picker, a reboot re-registers" "os" "darwin")
     (dict "dir" "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Zettelkasten/.obsidian" "fix" "obsidian vault — sign into iCloud, let the vault sync, then re-apply" "os" "darwin")
 }}
