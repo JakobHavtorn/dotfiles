@@ -6,7 +6,12 @@
 # registration goes through `claude mcp` at user scope, the one place that
 # knows Claude Code's MCP format. Every server in the list is registered
 # on machines where its identity is active, and loses its registration
-# elsewhere. Servers with a pre-registered OAuth client (static or env
+# elsewhere. With harness profiles (.chezmoitemplates/harness-profiles),
+# the registrations run once per profile: CLAUDE_CONFIG_DIR selects the
+# profile's ~/.claude.json, and each profile gets the servers of the
+# identities it serves. The default profile runs with CLAUDE_CONFIG_DIR
+# unset — setting it, even to ~/.claude, moves Claude Code's global config
+# and login. Servers with a pre-registered OAuth client (static or env
 # client id, scope, fixed callback port) register through add-json; the
 # client secret goes to `claude mcp`, which keeps it in the OS keychain.
 #
@@ -49,9 +54,9 @@ claude_remove() { # $1 server
 claude_register_http() { # $1 server, $2 url
     claude_remove "$1"
     if claude mcp add --transport http --scope user "$1" "$2" >/dev/null 2>&1; then
-        log_ok "claude code: $1 mcp registered"
+        log_ok "claude code ($CLAUDE_PROFILE): $1 mcp registered"
     else
-        log_warn "claude code: failed to register $1 mcp"
+        log_warn "claude code ($CLAUDE_PROFILE): failed to register $1 mcp"
     fi
 }
 
@@ -79,9 +84,9 @@ print(json.dumps({"type": "http", "url": url, "oauth": oauth}))
         claude mcp add-json --scope user "$_server" "$_json" </dev/null >/dev/null 2>&1 || _ok=$?
     fi
     if [[ $_ok -eq 0 ]]; then
-        log_ok "claude code: $_server mcp registered"
+        log_ok "claude code ($CLAUDE_PROFILE): $_server mcp registered"
     else
-        log_warn "claude code: failed to register $_server mcp"
+        log_warn "claude code ($CLAUDE_PROFILE): failed to register $_server mcp"
     fi
 }
 
@@ -93,9 +98,9 @@ claude_register_http_bearer() { # $1 server, $2 url, $3 env var, $4 token file, 
     claude_remove "$1"
     if claude mcp add --transport http --scope user "$1" "$2" \
          --header "Authorization: Bearer $_token" >/dev/null 2>&1; then
-        log_ok "claude code: $1 mcp registered"
+        log_ok "claude code ($CLAUDE_PROFILE): $1 mcp registered"
     else
-        log_warn "claude code: failed to register $1 mcp"
+        log_warn "claude code ($CLAUDE_PROFILE): failed to register $1 mcp"
     fi
 }
 
@@ -108,14 +113,30 @@ claude_register_stdio() { # $1 server, $2 command, rest: args
     fi
     claude_remove "$_server"
     if claude mcp add --scope user "$_server" -- "$_cmd" "$@" >/dev/null 2>&1; then
-        log_ok "claude code: $_server mcp registered"
+        log_ok "claude code ($CLAUDE_PROFILE): $_server mcp registered"
     else
-        log_warn "claude code: failed to register $_server mcp"
+        log_warn "claude code ($CLAUDE_PROFILE): failed to register $_server mcp"
     fi
 }
 
-# ── registrations generated from the server list ──────────────────────────────
-{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ if $cmd }}
+# claude_profile <name> <config dir relative to $HOME, empty for default>
+#   Points the following claude mcp calls at one profile's config dir.
+claude_profile() {
+    CLAUDE_PROFILE="$1"
+    if [[ -z "$2" ]]; then
+        unset CLAUDE_CONFIG_DIR
+    else
+        export CLAUDE_CONFIG_DIR="$HOME/$2"
+        mkdir -p "$CLAUDE_CONFIG_DIR"
+    fi
+}
+
+# ── registrations generated from the server list, once per profile ───────────
+{{- range $p := includeTemplate "harness-profiles" (dict "harness" "claude" "data" .) | fromJson }}
+
+# ── profile: {{ $p.name }}
+claude_profile "{{ $p.name }}" "{{ if not $p.default }}{{ $p.dir }}{{ end }}"
+{{ range $name, $srv := $.coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $p.ids) }}{{ $cmd := dig "command" "" $srv }}{{ if $cmd }}
 claude_register_stdio "{{ $name }}" "{{ $cmd }}"{{ range $arg := dig "args" (list) $srv }} "{{ $arg }}"{{ end }}
 {{ else if dig "bearer_token_env" "" $srv }}
 claude_register_http_bearer "{{ $name }}" "{{ $srv.url }}" "{{ dig "bearer_token_env" "" $srv }}" "{{ joinPath $.chezmoi.homeDir (dig "token_file" "" $srv) }}" "{{ dig "token_field" "" $srv }}"
@@ -126,5 +147,6 @@ claude_register_http "{{ $name }}" "{{ $srv.url }}"
 {{ end }}{{ else }}
 claude_remove "{{ $name }}"
 {{ end }}{{ end }}
+{{- end }}
 
 log_ok "claude mcp registrar done"

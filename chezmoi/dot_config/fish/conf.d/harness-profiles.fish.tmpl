@@ -1,0 +1,15 @@
+# Harness profile launchers — rendered from coding_agents.profiles in
+# .chezmoidata.yaml through the harness-profiles partial. One function per
+# active profile, named <harness>-<profile>. Each points the harness at the
+# profile's config dir, so the profile keeps its own login, MCP
+# registrations, and sessions. The default profile is the plain command.
+{{- range $harness, $_ := .coding_agents.profile_harnesses }}
+{{-   range $p := includeTemplate "harness-profiles" (dict "harness" $harness "data" $) | fromJson }}
+{{-     if not $p.default }}
+
+function {{ $harness }}-{{ $p.name }} --wraps {{ $harness }} --description '{{ $harness }} with the {{ $p.name }} profile (~/{{ $p.dir }})'
+    {{ $p.dir_env }}=$HOME/{{ $p.dir }} command {{ $harness }} $argv
+end
+{{-     end }}
+{{-   end }}
+{{- end }}

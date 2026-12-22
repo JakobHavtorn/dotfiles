@@ -163,6 +163,24 @@ chezmoi diff && chezmoi apply
 
 Platform differences (Homebrew, macOS defaults, rootless tools, k9s) are detected automatically from the OS — no manual role selection needed.
 
+### Harness profiles
+
+A dual-identity machine (`IDENTITY="work,personal"`) gets a second Claude Code login: `claude` uses the primary identity's account, and `claude-personal` uses the personal account. Each has its own config dir, login, MCP servers, and session history. Skills, agents, `AGENTS.md`, settings, and hooks are shared through symlinks to `~/.claude`. Single-identity machines get no profiles.
+
+After the first apply, log in once per profile:
+
+```fish
+claude-personal   # then run /login
+```
+
+Profiles live in `coding_agents.profiles` in `chezmoi/.chezmoidata.yaml`. To give the personal profile a Codex login too, add `codex` to its `harnesses` list, apply, and run `codex-personal login`.
+
+To remove a profile, delete its entry and apply. Then delete its dir by hand (`rm -rf ~/.claude-personal`) and its login (Keychain item `Claude Code-credentials-<hash>`, or `~/.codex-personal/auth.json`).
+
+If an apply reports that a profile file "is a real file, not a link", the harness replaced a shared symlink when it saved settings. Merge the changes into the file in `~/.claude`, delete the profile copy, and apply again.
+
+The Claude desktop app is not covered: it always uses `~/.claude` and the account you sign in with in the app.
+
 ## Pre-commit hooks
 
 Install hooks after cloning:

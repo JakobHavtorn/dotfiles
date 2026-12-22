@@ -11,7 +11,8 @@
 #   2. Shellcheck on all .sh files (severity: warning, matching CI)
 #   3. set -euo pipefail present in all executable scripts
 #   4. Chezmoi templates render for every identity case (work, personal,
-#      dual), with MCP parity: the three templated harness renders match
+#      dual, dual-codex), with harness profile resolution checked and MCP
+#      parity: the three templated harness renders match
 #      the server list in .chezmoidata.yaml in both directions, and the
 #      registrar scripts register/remove exactly the listed servers
 #   5. Session-log read/write contract round-trip (log.sh)
@@ -119,7 +120,8 @@ if command -v chezmoi >/dev/null 2>&1; then
         # $1: identity case, $2: config output path.
         # work: no identity_set — exercises the dig fallback for configs
         # written before identity_set existed. personal/dual: current
-        # format; dual is IDENTITY="work,personal" with work primary.
+        # format; dual is IDENTITY="work,personal" with work primary;
+        # dual-codex adds a codex harness profile.
         case "$1" in
             work)
                 printf 'sourceDir = "%s"\n[data]\nidentity = "work"\n' "$REPO_ROOT" ;;
@@ -127,12 +129,17 @@ if command -v chezmoi >/dev/null 2>&1; then
                 printf 'sourceDir = "%s"\n[data]\nidentity = "personal"\nidentity_set = ["personal"]\n' "$REPO_ROOT" ;;
             dual)
                 printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n' "$REPO_ROOT" ;;
+            dual-codex)
+                # dual plus a codex personal profile: config data overrides
+                # .chezmoidata.yaml, so every profile adapter is exercised
+                # even while no shipped profile lists codex.
+                printf 'sourceDir = "%s"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n[data.coding_agents.profiles.personal]\nidentity = "personal"\nharnesses = ["claude", "codex"]\n' "$REPO_ROOT" ;;
         esac > "$2"
     }
 
     # .chezmoidata.yaml (identities map) is always loaded from the source
     # dir, so only the identity fields go in the config.
-    for _case in work personal dual; do
+    for _case in work personal dual dual-codex; do
         _identity_config "$_case" "$_chezmoi_config"
         _tmpl_fail=0
         while IFS= read -r _f; do
@@ -226,31 +233,36 @@ if servers:
     done
 
     # Registrar parity — every server in the list appears in each
-    # harness's rendered registrar script with the right
-    # verb: register where its identity is active, remove elsewhere. A
-    # registration the data does not ask for fails too. Both directions,
-    # per identity case.
-    _reg_calls_tmpl='{{ $ids := dig "identity_set" (list .identity) . }}{{ range $n, $s := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $ids) }}register {{ $n }}
-{{ else }}remove {{ $n }}
-{{ end }}{{ end }}'
-    _reg_expected() { # sorted "verb name" lines from the data
+    # harness's rendered registrar script with the right verb, once per
+    # harness profile: register where the profile serves the server's
+    # identity, remove elsewhere. A registration the data does not ask for
+    # fails too. Both directions, per identity case. Profiles come from the
+    # harness-profiles partial — the same resolution the scripts render.
+    _reg_calls_tmpl='{{ range $p := includeTemplate "harness-profiles" (dict "harness" (env "_REG_HARNESS") "data" .) | fromJson }}{{ range $n, $s := $.coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $s) "") (has (dig "identity" "" $s) $p.ids) }}{{ $p.name }} register {{ $n }}
+{{ else }}{{ $p.name }} remove {{ $n }}
+{{ end }}{{ end }}{{ end }}'
+    _reg_expected() { # $1 harness → sorted "profile verb name" lines from the data
         printf '%s' "$_reg_calls_tmpl" \
-            | chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
+            | _REG_HARNESS="$1" chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
             | sort
     }
-    _reg_calls() { # $1 harness, $2 rendered script → sorted "verb name" lines
+    _reg_calls() { # $1 harness, $2 rendered script → sorted "profile verb name" lines
+        local _re
         case "$1" in
-            claude)
-                (grep -oE 'claude_(register_[a-z_]+|remove) "[a-z0-9_-]+"' <<<"$2" || true) \
-                    | sed -E 's/^claude_register_[a-z_]+ "([a-z0-9_-]+)"$/register \1/; s/^claude_remove "([a-z0-9_-]+)"$/remove \1/' \
-                    | sort ;;
-            codex)
-                (grep -oE 'mcp_codex_(upsert|remove) "\$CODEX_CONFIG" "[a-z0-9_-]+"' <<<"$2" || true) \
-                    | sed -E 's/^mcp_codex_upsert "\$CODEX_CONFIG" "([a-z0-9_-]+)"$/register \1/; s/^mcp_codex_remove "\$CODEX_CONFIG" "([a-z0-9_-]+)"$/remove \1/' \
-                    | sort ;;
+            claude) _re='claude_(register_[a-z_]+|remove) "[a-z0-9_-]+"' ;;
+            codex)  _re='mcp_codex_(upsert|remove) "[$]CODEX_CONFIG" "[a-z0-9_-]+"' ;;
         esac
+        awk -v re="$_re" '
+            /^# ── profile: / { profile = $4; next }
+            match($0, re) {
+                call = substr($0, RSTART, RLENGTH)
+                verb = (call ~ /remove/) ? "remove" : "register"
+                n = split(call, parts, "\"")
+                print profile, verb, parts[n - 1]
+            }
+        ' <<<"$2" | sort
     }
-    for _case in work personal dual; do
+    for _case in work personal dual dual-codex; do
         _identity_config "$_case" "$_chezmoi_config"
         _parity_fail=0
         for _h in claude codex; do
@@ -260,9 +272,9 @@ if servers:
                 _parity_fail=1
                 continue
             fi
-            _want="$(_reg_expected || true)"
+            _want="$(_reg_expected "$_h" || true)"
             _got="$(_reg_calls "$_h" "$_render")"
-            if [[ "$_want" != "$_got" ]]; then
+            if [[ -z "$_want" || "$_want" != "$_got" ]]; then
                 log_err "registrar parity broken: $_f (identity=$_case)"
                 log_err "  expected: [$_want]"
                 log_err "  actual:   [$_got]"
@@ -270,14 +282,41 @@ if servers:
             fi
         done
         if [[ $_parity_fail -eq 0 ]]; then
-            log_ok "registrar parity, claude + codex (identity=$_case)"
+            log_ok "registrar parity per profile, claude + codex (identity=$_case)"
         else
             _fail=1
         fi
     done
 
+    # Profile scoping — each identity's servers land in exactly one profile
+    # per harness, and the fish launcher defines a function for exactly the
+    # active non-default profiles.
+    _prof_tmpl='{{ range $h, $_ := .coding_agents.profile_harnesses }}{{ range $p := includeTemplate "harness-profiles" (dict "harness" $h "data" $) | fromJson }}{{ if not $p.default }}{{ $h }}-{{ $p.name }}
+{{ end }}{{ end }}{{ end }}'
+    for _case in work personal dual dual-codex; do
+        _identity_config "$_case" "$_chezmoi_config"
+        _want="$(printf '%s' "$_prof_tmpl" | chezmoi execute-template --config "$_chezmoi_config" --config-format toml | sort)"
+        _got="$(chezmoi execute-template --config "$_chezmoi_config" --config-format toml \
+            < chezmoi/dot_config/fish/conf.d/harness-profiles.fish.tmpl \
+            | sed -n 's/^function \([a-z0-9_-]*\) .*/\1/p' | sort)"
+        case "$_case" in
+            work|personal) _expect_set="" ;;
+            dual)          _expect_set="claude-personal" ;;
+            dual-codex)    _expect_set=$'claude-personal\ncodex-personal' ;;
+        esac
+        if [[ "$_want" == "$_expect_set" && "$_got" == "$_expect_set" ]]; then
+            log_ok "harness profiles (identity=$_case): [${_got//$'\n'/, }]"
+        else
+            log_err "harness profiles broken (identity=$_case)"
+            log_err "  expected:  [$_expect_set]"
+            log_err "  resolved:  [$_want]"
+            log_err "  launchers: [$_got]"
+            _fail=1
+        fi
+    done
+
     unset -f _identity_config _providers_want _mcp_servers _reg_expected _reg_calls
-    unset _case _tmpl_fail _f _render _scope_fail _parity_fail _expected _actual _want _got _h
+    unset _case _tmpl_fail _f _render _scope_fail _parity_fail _expected _actual _want _got _h _prof_tmpl _expect_set
     _chezmoi_cleanup
     trap - EXIT
     unset _chezmoi_config _chezmoi_cleanup

@@ -158,6 +158,10 @@ _Avoid_: user-level, sudoless
 A coding-agent tool this repo wires models, plugins, and MCP servers into: opencode, OMP, Claude Code, Codex, Pi, Hermes.
 _Avoid_: client, IDE
 
+**harness profile**:
+A second config dir for a harness whose login is tied to its config dir (Claude Code, Codex), named `~/.<harness>-<profile>` and launched as `<harness>-<profile>`. It serves one identity, and is active only when that identity is in the identity set and is not the primary identity. The harness's own config dir is the default profile. Resolution lives in `.chezmoitemplates/harness-profiles`.
+_Avoid_: account, identity
+
 **skills store**:
 `~/.agents/skills` — the skills directory every harness reads, so one install serves them all.
 _Avoid_: universal store, shared skills dir, agent-skills clone
