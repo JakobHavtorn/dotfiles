@@ -92,6 +92,19 @@ for _skill in "$HOME_REPO_DIR"/skills/*/; do
     [[ -e "$SKILLS_STORE/$_name" ]] || _missing=1
 done
 
+# Mirror the store into the harnesses the skills CLI does not detect
+# (codex, omp, pi). Idempotent: ln -sfn overwrites; a missing store entry
+# skips the link rather than leaving it dangling. Claude Code and opencode
+# are covered by the CLI itself (detected agents and the universal store).
+for _name in "${_names[@]}"; do
+    [[ -e "$SKILLS_STORE/$_name" ]] || continue
+    for _harness in "$HOME/.codex/skills" "$HOME/.omp/agent/skills" "$HOME/.pi/agent/skills"; do
+        [[ -d "$_harness" ]] || continue
+        ln -sfn "$SKILLS_STORE/$_name" "$_harness/$_name"
+    done
+done
+unset _harness
+
 if [[ "$_missing" -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$_head" ]]; then
     log_ok "home skills (all current)"
     exit 0
