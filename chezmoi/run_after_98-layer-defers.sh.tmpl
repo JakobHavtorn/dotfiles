@@ -139,7 +139,7 @@ _has() { command -v "$1" >/dev/null 2>&1; }
 {{-   if $e.file }}{{ $probe = printf "[ -f \"%s\" ]" $e.file }}{{ end -}}
 {{-   if $e.dir }}{{ $probe = printf "[ -d \"%s\" ]" $e.dir }}{{ end -}}
 {{-   $fix := $e.fix -}}
-{{-   if $e.app }}{{ $fix = printf "%s — brew bundle cask — run: brew bundle install --file chezmoi/manifests/Brewfile" $e.app }}{{ end -}}
+{{-   if $e.app }}{{ $fix = printf "%s — brew bundle cask — run: brew bundle install --file %s/manifests/Brewfile" $e.app $.chezmoi.sourceDir }}{{ end -}}
 {{-   $in_scope := true -}}
 {{-   if $e.os }}{{ if ne $e.os $.chezmoi.os }}{{ $in_scope = false }}{{ end }}{{ end -}}
 {{-   if $e.identity }}{{ if not (has $e.identity $ids) }}{{ $in_scope = false }}{{ end }}{{ end -}}
