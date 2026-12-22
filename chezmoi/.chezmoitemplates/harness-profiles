@@ -1,0 +1,23 @@
+{{/*
+Active profiles of one harness as JSON, default first:
+  includeTemplate "harness-profiles" (dict "harness" "claude" "data" .) | fromJson
+A profile is active when its identity is active but not primary. The
+default profile serves every identity no active profile covers.
+*/}}
+{{- $d := .data -}}
+{{- $adapter := index $d.coding_agents.profile_harnesses .harness -}}
+{{- $ids := dig "identity_set" (list $d.identity) $d -}}
+{{- $covered := list -}}
+{{- $active := list -}}
+{{- range $name, $p := (dig "profiles" dict $d.coding_agents) -}}
+{{-   if and (has $p.identity $ids) (ne $p.identity $d.identity) (has $.harness (dig "harnesses" (list) $p)) -}}
+{{-     if has $p.identity $covered }}{{ fail (printf "harness-profiles: two %s profiles serve identity %q — one profile per identity and harness" $.harness $p.identity) }}{{ end -}}
+{{-     $covered = append $covered $p.identity -}}
+{{-     $active = append $active (dict "name" $name "default" false "dir" (printf "%s-%s" $adapter.default_dir $name) "dir_env" $adapter.dir_env "ids" (list $p.identity)) -}}
+{{-   end -}}
+{{- end -}}
+{{- $default_ids := list -}}
+{{- range $id := $ids -}}
+{{-   if not (has $id $covered) }}{{ $default_ids = append $default_ids $id }}{{ end -}}
+{{- end -}}
+{{- prepend $active (dict "name" "default" "default" true "dir" $adapter.default_dir "dir_env" $adapter.dir_env "ids" $default_ids) | toJson -}}

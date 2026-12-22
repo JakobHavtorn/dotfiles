@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# run_after_32-harness-profiles.sh.tmpl
+#
+# Creates each harness profile dir and symlinks the shared items to the
+# default dir. Never overwrites a real file; run_after_98 reports those.
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+if is_ci; then
+    log_skip "harness profiles (CI environment)"
+    exit 0
+fi
+
+profile_link() { # $1 harness, $2 profile, $3 default dir, $4 profile dir, rest: shared items
+    local _harness="$1" _profile="$2" _src_dir="$3" _dst_dir="$4" _item
+    shift 4
+    if [[ ! -d "$_src_dir" ]]; then
+        log_skip "$_harness-$_profile profile (${_src_dir/#$HOME/~} not found — $_harness not in use)"
+        return 0
+    fi
+    mkdir -p "$_dst_dir"
+    for _item in "$@"; do
+        [[ -e "$_src_dir/$_item" || -L "$_src_dir/$_item" ]] || continue
+        if [[ -e "$_dst_dir/$_item" && ! -L "$_dst_dir/$_item" ]]; then
+            continue
+        fi
+        ln -sfn "$_src_dir/$_item" "$_dst_dir/$_item"
+    done
+    log_ok "$_harness-$_profile profile (${_dst_dir/#$HOME/~})"
+}
+{{- $any := false }}
+{{- range $harness, $adapter := .coding_agents.profile_harnesses }}
+{{-   range $p := includeTemplate "harness-profiles" (dict "harness" $harness "data" $) | fromJson }}
+{{-     if not $p.default }}
+{{-       if not $any }}
+
+log_section "harness profiles"
+{{-         $any = true }}
+{{-       end }}
+profile_link "{{ $harness }}" "{{ $p.name }}" "$HOME/{{ $adapter.default_dir }}" "$HOME/{{ $p.dir }}"{{ range $adapter.shared }} "{{ . }}"{{ end }}
+{{-     end }}
+{{-   end }}
+{{- end }}
+{{- if not $any }}
+
+log_skip "harness profiles (none active on this machine)"
+{{- end }}

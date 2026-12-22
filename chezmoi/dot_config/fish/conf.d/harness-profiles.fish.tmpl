@@ -1,0 +1,11 @@
+# Harness profile launchers: <harness>-<profile>.
+{{- range $harness, $_ := .coding_agents.profile_harnesses }}
+{{-   range $p := includeTemplate "harness-profiles" (dict "harness" $harness "data" $) | fromJson }}
+{{-     if not $p.default }}
+
+function {{ $harness }}-{{ $p.name }} --wraps {{ $harness }}
+    {{ $p.dir_env }}=$HOME/{{ $p.dir }} command {{ $harness }} $argv
+end
+{{-     end }}
+{{-   end }}
+{{- end }}

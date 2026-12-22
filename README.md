@@ -163,6 +163,10 @@ chezmoi diff && chezmoi apply
 
 Platform differences (Homebrew, macOS defaults, rootless tools, k9s) are detected automatically from the OS — no manual role selection needed.
 
+### Harness profiles
+
+On a dual-identity machine, `claude-personal` runs Claude Code with a separate login and MCP servers in `~/.claude-personal`. Log in once with `claude-personal`, then `/login`. Profiles live in `coding_agents.profiles`; add `codex` to `harnesses` for `codex-personal`.
+
 ## Pre-commit hooks
 
 Install hooks after cloning:

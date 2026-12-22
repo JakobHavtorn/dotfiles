@@ -142,6 +142,24 @@ coding_agents:
         args: ["handle-mcp@latest"]
         identity: "personal"
 
+  # Harness profiles: a second config dir (and login) per identity.
+  # Resolved by .chezmoitemplates/harness-profiles.
+  profiles:
+    personal:
+      identity: "personal"
+      harnesses: [claude]
+
+  # shared: items symlinked from default_dir into each profile dir.
+  profile_harnesses:
+    claude:
+      default_dir: ".claude"
+      dir_env: "CLAUDE_CONFIG_DIR"
+      shared: [AGENTS.md, CLAUDE.md, agents, commands, hooks, keybindings.json, plugins, settings.json, skills]
+    codex:
+      default_dir: ".codex"
+      dir_env: "CODEX_HOME"
+      shared: [AGENTS.md, agents, hooks.json, skills]
+
   # Corti provider facts — single source of truth for the endpoint and
   # model list. Consumers: models.yml.tmpl, opencode.jsonc.tmpl,
   # aft.jsonc.tmpl, the pi config run script (default model), and the

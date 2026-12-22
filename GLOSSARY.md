@@ -158,6 +158,10 @@ _Avoid_: user-level, sudoless
 A coding-agent tool this repo wires models, plugins, and MCP servers into: opencode, OMP, Claude Code, Codex, Pi, Hermes.
 _Avoid_: client, IDE
 
+**harness profile**:
+A second harness config dir (`~/.<harness>-<profile>`) with its own login, for a non-primary active identity. Launched as `<harness>-<profile>`.
+_Avoid_: account, identity
+
 **skills store**:
 `~/.agents/skills` — the skills directory every harness reads, so one install serves them all.
 _Avoid_: universal store, shared skills dir, agent-skills clone

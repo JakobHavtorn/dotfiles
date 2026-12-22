@@ -15,6 +15,7 @@
 # is written into config.toml (never tracked in git). Codex's OAuth
 # callback is global, not per server: a server's fixed callback_port and
 # redirect_uri become mcp_oauth_callback_port / mcp_oauth_callback_url.
+# Runs once per harness profile.
 #
 # Re-runs when this script or the chezmoidata source changes:
 # chezmoidata hash: {{ include ".chezmoidata.yaml" | sha256sum }}
@@ -43,8 +44,6 @@ fi
 
 log_section "codex mcp registrar"
 
-CODEX_CONFIG="$HOME/.codex/config.toml"
-
 # codex_oauth_body <server> <url> <client id> <client id env> <client secret env> <scope>
 #   Print the table body for a pre-registered OAuth client, or return 1
 #   (deferred: a named env var is empty) so nothing half-configured lands.
@@ -69,8 +68,21 @@ print("\n".join(lines))
 ' "$1" "$2" "$_client_id" "$_secret" "$6"
 }
 
+codex_profile_block() { # $1 name, $2 dir under $HOME
+    if [[ ! -d "$HOME/$2" ]]; then
+        log_skip "codex mcp registrar, $1 profile (~/$2 not found)"
+        return 1
+    fi
+    CODEX_CONFIG="$HOME/$2/config.toml"
+    log_info "codex profile: $1"
+}
+
 # ── registrations generated from the server list ─────────────────────────────
-{{ range $name, $srv := .coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $ids) }}{{ $cmd := dig "command" "" $srv }}{{ $args := dig "args" (list) $srv }}{{ if $cmd }}
+{{- range $p := includeTemplate "harness-profiles" (dict "harness" "codex" "data" .) | fromJson }}
+
+# ── profile: {{ $p.name }}
+if codex_profile_block "{{ $p.name }}" "{{ $p.dir }}"; then
+{{ range $name, $srv := $.coding_agents.mcp.servers }}{{ if or (eq (dig "identity" "" $srv) "") (has (dig "identity" "" $srv) $p.ids) }}{{ $cmd := dig "command" "" $srv }}{{ $args := dig "args" (list) $srv }}{{ if $cmd }}
 if command -v "{{ $cmd }}" >/dev/null 2>&1; then
     mcp_codex_upsert "$CODEX_CONFIG" "{{ $name }}" <<'EOF'
 command = "{{ $cmd }}"
@@ -99,5 +111,7 @@ mcp_codex_set_top "$CODEX_CONFIG" mcp_oauth_callback_url '"{{ . }}"'
 {{ end }}{{ else }}
 mcp_codex_remove "$CODEX_CONFIG" "{{ $name }}"
 {{ end }}{{ end }}
+fi
+{{- end }}
 
 log_ok "codex mcp registrar done"
