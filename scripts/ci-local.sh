@@ -23,6 +23,7 @@
 #   8. Shared-function sourcing contract for run scripts
 #   9. Secret-pattern scan (check-secrets.sh)
 #  10. iTerm2 stock-settings contract (iterm2.sh)
+# 11. Paseo seed gating contract (run_after_87-paseo-config)
 #
 # Does NOT run the clean-install workflows — those need a fresh OS
 # and have side effects unsuitable for a live machine.
@@ -796,6 +797,122 @@ PY
 else
     log_err "iterm2 stock-settings contract broken"
     _fail=1
+fi
+
+# ---------------------------------------------------------------------------
+# 11. Paseo seed gating contract (run_after_87-paseo-config)
+# ---------------------------------------------------------------------------
+if command -v chezmoi >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 \
+    && [ "$(uname)" = "Darwin" ]; then
+    log_info "checking paseo seed gating contract..."
+    _paseo_rt="$(mktemp -d "${TMPDIR:-/tmp}/paseo-contract.XXXXXX")"
+    _paseo_fail=0
+
+    # Fixture manifest: claude-personal in the Nightly instanceSettings form.
+    cat > "$_paseo_rt/manifest.json" <<'FIXTURE'
+{
+  "version": 1,
+  "agents": {
+    "providers": {
+      "claude": { "shownModels": ["claude-opus-5-5"] },
+      "codex": { "enabled": false },
+      "claude-personal": {
+        "extends": "claude",
+        "label": "Claude (personal)",
+        "instanceSettings": {
+          "configDir": { "mode": "custom", "path": "/Users/fixture/.claude-personal" }
+        }
+      }
+    }
+  }
+}
+FIXTURE
+
+    # Fixture Info.plists for the channel gate.
+    _paseo_plist() {
+        cat > "$2" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>$1</string></dict></plist>
+PLIST
+    }
+    _paseo_plist "0.22.4" "$_paseo_rt/stable.plist"
+    _paseo_plist "0.22.5-nightly.20261223.4" "$_paseo_rt/nightly.plist"
+
+    # Render the seed script per identity case. sourceDir points at the
+    # chezmoi dir so the rendered script can source shared/log.sh.
+    printf 'sourceDir = "%s/chezmoi"\n[data]\nidentity = "work"\n' "$REPO_ROOT" > "$_paseo_rt/cfg-work.toml"
+    printf 'sourceDir = "%s/chezmoi"\n[data]\nidentity = "work"\nidentity_set = ["work", "personal"]\n' "$REPO_ROOT" > "$_paseo_rt/cfg-dual.toml"
+    chezmoi execute-template --config "$_paseo_rt/cfg-work.toml" --config-format toml \
+        < chezmoi/run_after_87-paseo-config.sh.tmpl > "$_paseo_rt/seed-work.sh"
+    chezmoi execute-template --config "$_paseo_rt/cfg-dual.toml" --config-format toml \
+        < chezmoi/run_after_87-paseo-config.sh.tmpl > "$_paseo_rt/seed-dual.sh"
+
+    # Run one seed case. $1: rendered script, $2: Info.plist, $3: live path.
+    _paseo_run() {
+        PASEO_MANIFEST="$_paseo_rt/manifest.json" \
+        PASEO_LIVE_CONFIG="$3" \
+        PASEO_INFO_PLIST="$2" \
+        bash "$1"
+    }
+
+    # $1: live path; $2: want (present|absent); codex must survive either way.
+    _paseo_check() {
+        local got
+        got="$(python3 -c '
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+providers = cfg.get("agents", {}).get("providers", {})
+print("present" if "claude-personal" in providers else "absent")
+print("codex" if "codex" in providers else "codex-gone")
+' "$1")"
+        [ "$(printf '%s' "$got" | sed -n '1p')" = "$2" ] && grep -q '^codex$' <<<"$got"
+    }
+
+    _paseo_case() { # $1: label, $2: script, $3: plist, $4: live, $5: want
+        if _paseo_run "$2" "$3" "$4" && _paseo_check "$4" "$5"; then
+            log_ok "paseo seed ($1): claude-personal $5"
+        else
+            log_err "paseo seed ($1): expected claude-personal $5"
+            _paseo_fail=1
+        fi
+    }
+
+    _paseo_case "dual, nightly"  "$_paseo_rt/seed-dual.sh" "$_paseo_rt/nightly.plist" "$_paseo_rt/live-dual-nightly.json"  present
+    _paseo_case "dual, stable"   "$_paseo_rt/seed-dual.sh" "$_paseo_rt/stable.plist"  "$_paseo_rt/live-dual-stable.json"   absent
+    _paseo_case "work, nightly"  "$_paseo_rt/seed-work.sh" "$_paseo_rt/nightly.plist" "$_paseo_rt/live-work-nightly.json"  absent
+    _paseo_case "dual, no app"   "$_paseo_rt/seed-dual.sh" "$_paseo_rt/absent.plist"  "$_paseo_rt/live-dual-noapp.json"    absent
+
+    # Existing live config is never overwritten.
+    printf '{"version":1,"sentinel":"keep"}\n' > "$_paseo_rt/live-existing.json"
+    if _paseo_run "$_paseo_rt/seed-dual.sh" "$_paseo_rt/nightly.plist" "$_paseo_rt/live-existing.json" \
+        && grep -q '"sentinel":"keep"' "$_paseo_rt/live-existing.json"; then
+        log_ok "paseo seed (existing config): skipped, live state wins"
+    else
+        log_err "paseo seed (existing config): live state was overwritten"
+        _paseo_fail=1
+    fi
+
+    # Missing manifest seeds nothing.
+    if PASEO_MANIFEST="$_paseo_rt/absent-manifest.json" \
+       PASEO_LIVE_CONFIG="$_paseo_rt/live-nomanifest.json" \
+       PASEO_INFO_PLIST="$_paseo_rt/nightly.plist" \
+       bash "$_paseo_rt/seed-dual.sh" \
+       && [ ! -e "$_paseo_rt/live-nomanifest.json" ]; then
+        log_ok "paseo seed (no manifest): nothing written"
+    else
+        log_err "paseo seed (no manifest): wrote without a manifest"
+        _paseo_fail=1
+    fi
+
+    if [[ $_paseo_fail -eq 0 ]]; then
+        log_ok "paseo seed gating contract holds"
+    else
+        log_err "paseo seed gating contract broken"
+        _fail=1
+    fi
+    rm -rf "$_paseo_rt"
+    unset _paseo_rt _paseo_fail
 fi
 
 # ---------------------------------------------------------------------------

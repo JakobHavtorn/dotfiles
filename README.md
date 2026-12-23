@@ -167,6 +167,10 @@ Platform differences (Homebrew, macOS defaults, rootless tools, k9s) are detecte
 
 On a dual-identity machine, `claude-personal` runs Claude Code with a separate login and MCP servers in `~/.claude-personal`. Log in once with `claude-personal`, then `/login`. Profiles live in `coding_agents.profiles`; add `codex` to `harnesses` for `codex-personal`.
 
+### Paseo
+
+Paseo's daemon config (`~/.paseo/config.json`) is observed state: `dump.sh` captures it to `manifests/paseo/`, and apply seeds it only onto machines with no config yet. The `claude-personal` provider entry is held back from the seed unless the personal identity is active and the installed Paseo is Nightly — create it per machine in Settings → Providers → Duplicate. ADR 0009 records the contract.
+
 ## Pre-commit hooks
 
 Install hooks after cloning:
