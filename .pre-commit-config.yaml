@@ -3,9 +3,9 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        exclude: ^chezmoi/manifests/(obsidian|iterm2|karabiner)/
+        exclude: ^chezmoi/manifests/(obsidian|iterm2|karabiner|paseo)/
       - id: end-of-file-fixer
-        exclude: ^chezmoi/manifests/(obsidian|iterm2|karabiner)/|^chezmoi/dot_omp/private_agent/private_config\.yml\.tmpl$
+        exclude: ^chezmoi/manifests/(obsidian|iterm2|karabiner|paseo)/|^chezmoi/dot_omp/private_agent/private_config\.yml\.tmpl$
       - id: check-merge-conflict
   - repo: local
     hooks:

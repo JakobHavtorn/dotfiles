@@ -317,6 +317,24 @@ dump_karabiner() {
 }
 
 # ---------------------------------------------------------------------------
+# Paseo — config.json (the whole daemon config). Same rule as
+# karabiner: install only where absent; dump observes the source machine.
+# provider-secrets.json and the daemon's state under ~/.paseo are never
+# captured; the secret guard refuses a daemon.auth.password hash.
+# ---------------------------------------------------------------------------
+dump_paseo() {
+    local src="$HOME/.paseo/config.json"
+    if [ ! -f "$src" ]; then
+        echo "  paseo config not found, skipping"
+        return 0
+    fi
+
+    echo "  paseo config..."
+    mkdir -p manifests/paseo
+    cp "$src" manifests/paseo/config.json
+}
+
+# ---------------------------------------------------------------------------
 # Run all sections in sequence.
 # ---------------------------------------------------------------------------
 dump_brew
@@ -326,6 +344,7 @@ dump_macos_defaults
 dump_obsidian
 dump_iterm2
 dump_karabiner
+dump_paseo
 ../scripts/check-bootstrap.sh || echo "  (non-fatal: incomplete bootstrap reported above)"
 
 echo ""
