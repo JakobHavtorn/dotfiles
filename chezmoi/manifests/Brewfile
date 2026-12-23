@@ -24,6 +24,10 @@ brew "colima"
 brew "coreutils"
 # Pack, ship and run any application as a lightweight container
 brew "docker"
+# Docker CLI plugin for extended build capabilities with BuildKit
+brew "docker-buildx"
+# Isolated development environments using Docker
+brew "docker-compose"
 # Select default apps for documents and URL schemes on macOS
 brew "duti"
 # Play, record, convert, and stream select audio and video codecs
@@ -42,6 +46,8 @@ brew "git-lfs"
 brew "glances"
 # Open source programming language to build simple/reliable/efficient software
 brew "go"
+# Task is a task runner/build tool that aims to be simpler and easier to use
+brew "go-task"
 # Kubernetes package manager
 brew "helm"
 # Agent multiplexer that lives in your terminal
