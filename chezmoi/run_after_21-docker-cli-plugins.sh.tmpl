@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# run_after_21-docker-cli-plugins.sh.tmpl
+# Points the Docker CLI at Homebrew's plugin directory, so the Brewfile's
+# docker-buildx and docker-compose formulas work as `docker buildx` and
+# `docker compose`. Homebrew installs them there, and Docker only searches
+# directories listed in cliPluginsExtraDirs.
+#
+# Docker writes ~/.docker/config.json itself (auths, currentContext), so
+# this merges the one entry instead of owning the file: other keys and
+# other plugin dirs are preserved, and the file keeps its mode (Docker
+# creates it 0600 because it can hold registry credentials). Honors
+# DOCKER_CONFIG, as the Docker CLI does.
+#
+# Every apply, guard-first: a settled machine pays only a jq lookup. Runs
+# after 20-brew-bundle, which installs jq and the plugins.
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+source "{{ .chezmoi.sourceDir }}/shared/env.sh"
+
+{{ if eq .chezmoi.os "darwin" -}}
+
+log_section "docker cli plugins"
+
+if ! command -v brew >/dev/null 2>&1; then
+    log_skip "docker cli plugins (brew not installed)"
+    exit 0
+fi
+if ! command -v jq >/dev/null 2>&1; then
+    log_skip "docker cli plugins (jq not installed)"
+    exit 0
+fi
+
+PLUGIN_DIR="$(brew --prefix)/lib/docker/cli-plugins"
+CONFIG_DIR="${DOCKER_CONFIG:-$HOME/.docker}"
+CONFIG="$CONFIG_DIR/config.json"
+
+if [[ -f "$CONFIG" ]] &&
+    jq -e --arg dir "$PLUGIN_DIR" '(.cliPluginsExtraDirs // []) | index($dir) != null' "$CONFIG" >/dev/null 2>&1; then
+    log_skip "docker cli plugins already point at $PLUGIN_DIR"
+    exit 0
+fi
+
+mkdir -p "$CONFIG_DIR"
+MODE=600
+if [[ -f "$CONFIG" ]]; then
+    MODE="$(stat -f %Lp "$CONFIG")"
+else
+    printf '{}\n' >"$CONFIG"
+fi
+
+# Temp file in the same directory, so the final mv is an atomic rename.
+tmp="$(mktemp "$CONFIG_DIR/.config.json.XXXXXX")"
+if ! jq --arg dir "$PLUGIN_DIR" '.cliPluginsExtraDirs = ((.cliPluginsExtraDirs // []) + [$dir])' \
+    "$CONFIG" >"$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    log_warn "docker cli plugins: $CONFIG is not valid JSON — add \"cliPluginsExtraDirs\": [\"$PLUGIN_DIR\"] by hand"
+    exit 0
+fi
+chmod "$MODE" "$tmp"
+mv "$tmp" "$CONFIG"
+log_ok "docker cli plugins: added $PLUGIN_DIR to $CONFIG"
+
+{{ else -}}
+log_skip "docker cli plugins (not macOS)"
+{{ end -}}
