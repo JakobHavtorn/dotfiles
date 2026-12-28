@@ -1,3 +1,6 @@
 .claude/settings.local.json
 .worktrees/
 **/.claude/settings.local.json
+# uv makes .venv a link (see ~/.config/uv/uv.toml). The usual .venv/ in a repo matches
+# only a directory.
+.venv

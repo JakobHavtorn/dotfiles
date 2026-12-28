@@ -42,6 +42,7 @@ Guidance for AI agents working **on** this repository. Not a skill — no harnes
 | `chezmoi/dot_config/fish/config.fish` | PATH setup, corti-cli env, gpu/oc abbreviations (interactive only) |
 | `chezmoi/dot_config/fish/conf.d/harness-profiles.fish.tmpl` | Launcher function per harness profile |
 | `chezmoi/dot_config/git/ignore` | Global gitignore at ~/.config/git/ignore — git reads it as the default excludes file (see run_onchange_after_10) |
+| `chezmoi/dot_config/uv/uv.toml` | uv settings: project environments live in uv's cache, not in `~/Documents`, which iCloud syncs (macOS only) |
 | `chezmoi/dot_config/opencode/cli.json.tmpl` | opencode TUI settings; rendered to `~/.config/opencode/cli.json` by run_onchange_after_20 (not the file mechanism) |
 | `chezmoi/dot_config/opencode/tui-preferences.jsonc` | Shared OpenCode TUI plugin preferences; safe to hand-edit — plugins update individual keys and preserve the rest |
 | `chezmoi/dot_config/opencode/opencode.jsonc.tmpl` | opencode base config (templated from .chezmoidata; managed by run_onchange script) |
