@@ -1,0 +1,4 @@
+# Keep project environments in uv's cache, with a .venv link in the project. iCloud
+# syncs ~/Documents and marks files in a real .venv as hidden, and Python skips
+# hidden .pth files: the project's own package can then not be imported.
+preview-features = ["centralized-project-envs"]
