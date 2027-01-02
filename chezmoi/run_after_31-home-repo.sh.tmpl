@@ -21,7 +21,7 @@ source "{{ .chezmoi.sourceDir }}/shared/env.sh"
 # The repo is private: the clone goes over SSH and needs the seeded GitHub
 # key (run_after_06). Every failure is non-fatal.
 
-HOME_REPO_DIR="${HOME_REPO_DIR:-$HOME/Documents/repos/home-personal}"
+HOME_REPO_DIR="${HOME_REPO_DIR:-$HOME/repos/home-personal}"
 HOME_REPO_URL="git@github.com:JakobHavtorn/home.git"
 SKILLS_STORE="$HOME/.agents/skills"
 SKILL_LOCK="$HOME/.agents/.skill-lock.json"
