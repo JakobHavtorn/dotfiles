@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# run_after_87-paseo-config.sh.tmpl
+set -euo pipefail
+source "{{ .chezmoi.sourceDir }}/shared/log.sh"
+
+# Installs the Paseo daemon config manifest onto machines with no config
+# yet (ADR 0001 observed state; ADR 0009). Runs every apply; the guard is
+# the whole state check. The manifest appears once dump.sh captures a
+# configured machine — until then the runtime guard skips cleanly.
+#
+# The claude-personal provider is held back from the seed unless the
+# installed Paseo is a Nightly build and the personal identity is active:
+# - identity (ADR 0008): a work-only machine must not receive a personal
+#   provider entry;
+# - schema: the instanceSettings form exists only in Nightly, and Paseo
+#   rejects the whole config on an unknown key (verified 2026-12-24 on
+#   0.22.5-nightly: "Unrecognized key"). A stable install would fail to
+#   load the seeded file.
+# A fresh machine seeds every other key; create the personal instance in
+# the UI after Nightly opt-in and `claude-personal` login.
+
+{{ if eq .chezmoi.os "darwin" -}}
+{{ $ids := dig "identity_set" (list .identity) . -}}
+
+log_section "paseo config"
+
+MANIFEST="${PASEO_MANIFEST:-{{ .chezmoi.sourceDir }}/manifests/paseo/config.json}"
+LIVE="${PASEO_LIVE_CONFIG:-$HOME/.paseo/config.json}"
+ID_SET="{{ join "," $ids }}"
+
+if [ ! -f "$MANIFEST" ]; then
+    log_skip "paseo config (no manifest in repo yet — dump.sh will capture a configured machine)"
+    exit 0
+fi
+
+if [ -f "$LIVE" ]; then
+    log_skip "paseo config (existing config — dump.sh observes it; delete $LIVE and re-apply to reset to repo state)"
+    exit 0
+fi
+
+# The daemon bundles with the desktop app, so the app's version is the
+# daemon's. PASEO_INFO_PLIST overrides discovery for CI.
+INFO_PLIST="${PASEO_INFO_PLIST:-}"
+if [ -z "$INFO_PLIST" ]; then
+    for _d in /Applications "$HOME/Applications"; do
+        if [ -d "$_d/Paseo.app" ]; then
+            INFO_PLIST="$_d/Paseo.app/Contents/Info.plist"
+            break
+        fi
+    done
+fi
+CHANNEL="unknown"
+if [ -n "$INFO_PLIST" ] && [ -f "$INFO_PLIST" ]; then
+    CHANNEL="$(plutil -extract CFBundleShortVersionString raw "$INFO_PLIST" 2>/dev/null || echo unknown)"
+fi
+
+WANT_PERSONAL=1
+case ",$ID_SET," in
+    *,personal,*) ;;
+    *) log_info "identity set '$ID_SET' has no personal identity — holding claude-personal back"; WANT_PERSONAL=0 ;;
+esac
+case "$CHANNEL" in
+    *nightly*) ;;
+    *) log_info "paseo channel '$CHANNEL' is not Nightly — holding claude-personal back (instanceSettings schema)"; WANT_PERSONAL=0 ;;
+esac
+
+mkdir -p "$(dirname "$LIVE")"
+
+if [ "$WANT_PERSONAL" = 1 ]; then
+    cp "$MANIFEST" "$LIVE"
+    log_ok "paseo config installed (full manifest)"
+    exit 0
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+    log_defer "paseo config — python3 missing, could not hold claude-personal back; nothing written"
+    exit 0
+fi
+
+python3 - "$MANIFEST" "$LIVE" <<'PY'
+import json, sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src) as f:
+    cfg = json.load(f)
+cfg.get("agents", {}).get("providers", {}).pop("claude-personal", None)
+with open(dst, "w") as f:
+    json.dump(cfg, f, indent=2)
+    f.write("\n")
+PY
+log_ok "paseo config installed (claude-personal held back — create it in Settings → Providers → Duplicate after Nightly opt-in and login)"
+
+{{ else -}}
+
+log_skip "paseo config (not darwin)"
+
+{{ end -}}
